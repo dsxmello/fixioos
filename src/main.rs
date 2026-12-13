@@ -11,6 +11,7 @@ const CSS: Asset = asset!("/assets/main.css");
 pub enum Route {
     #[route("/")]
     Login {},
+    #[layout(Authed)]
     #[route("/os")]
     OsList {},
     #[route("/os/nova")]
@@ -18,11 +19,6 @@ pub enum Route {
     #[route("/os/:id")]
     OsDetail { id: String },
 }
-
-/// Token só em memória: some ao fechar/recarregar, e nunca fica em localStorage (menos exposição a XSS).
-/// shortcut: sem refresh token; quando a sessão expira o usuário entra de novo. Trocar por cookie HttpOnly + refresh.
-#[derive(Clone, Copy)]
-struct Session(Signal<Option<String>>);
 
 fn main() {
     // Desktop chama o servidor remoto; a URL vem do build, nunca do código.
@@ -35,7 +31,6 @@ fn main() {
 
 #[component]
 fn App() -> Element {
-    use_context_provider(|| Session(Signal::new(None)));
     rsx! {
         document::Stylesheet { href: CSS }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
@@ -45,7 +40,6 @@ fn App() -> Element {
 
 #[component]
 fn Login() -> Element {
-    let mut session = use_context::<Session>();
     let nav = navigator();
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
@@ -56,9 +50,8 @@ fn Login() -> Element {
         e.prevent_default();
         busy.set(true);
         match api::login(email(), password()).await {
-            Ok(token) => {
+            Ok(()) => {
                 password.set(String::new());
-                session.0.set(Some(token));
                 nav.push(Route::OsList {});
             }
             Err(err) => error.set(Some(err.to_string())),
@@ -87,11 +80,27 @@ fn Login() -> Element {
     }
 }
 
-/// Token da sessão; sem login manda para a tela de entrada.
-pub fn use_token() -> Option<String> {
-    let token = use_context::<Session>().0();
-    if token.is_none() {
-        navigator().replace(Route::Login {});
+/// Área logada: confere a sessão (cookie HttpOnly) no servidor; sem sessão volta ao login.
+#[component]
+fn Authed() -> Element {
+    let nav = navigator();
+    let active = use_resource(|| api::session_active());
+    let logout = move |_| async move {
+        let _ = api::logout().await;
+        nav.replace(Route::Login {});
+    };
+    match active() {
+        None => rsx! { p { class: "page muted", "Carregando…" } },
+        Some(Ok(true)) => rsx! {
+            header { class: "topbar",
+                strong { "fixioOS" }
+                button { class: "link", onclick: logout, "Sair" }
+            }
+            Outlet::<Route> {}
+        },
+        _ => {
+            nav.replace(Route::Login {});
+            rsx! {}
+        }
     }
-    token
 }

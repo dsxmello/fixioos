@@ -5,7 +5,8 @@ O banco continua sendo o Postgres do Supabase; o acesso usa o token do usuário,
 
 ## Privacidade e segurança
 - Nenhuma chave ou URL no código: o servidor lê `SUPABASE_URL` e `SUPABASE_ANON_KEY` do ambiente (veja `.env.example`).
-- O cliente (navegador/desktop) nunca recebe as chaves do Supabase, só o token da sessão, que fica apenas em memória.
+- O cliente (navegador/desktop) nunca recebe as chaves do Supabase nem os tokens: a sessão fica num cookie `HttpOnly; Secure; SameSite=Strict`, renovado pelo servidor antes de expirar. "Sair" revoga a sessão no Supabase.
+- No desktop o cookie fica só na memória do app: fechar o app encerra a sessão.
 - Erros de login são genéricos (não revelam se o e-mail existe).
 
 ## Preparar o ambiente
@@ -26,7 +27,7 @@ cargo test --features server   # testes
 Desktop apontando para um servidor publicado: `FIXIOOS_SERVER_URL=https://seu-servidor dx bundle --platform desktop`.
 
 ## Status da migração
-- [x] Login (Supabase Auth)
+- [x] Login, sessão persistente segura e logout
 - [x] Ordens de serviço: lista (busca, filtro, paginação), nova OS com itens, detalhe, histórico e troca de status
 - [ ] OS: entrega/pagamento (caixa, cashback, estoque), edição, fotos, checklist, senha de desbloqueio, impressão, link público
 - [ ] Demais módulos (PDV, financeiro, contratos, estoque, loja, cobrança, push, IA)

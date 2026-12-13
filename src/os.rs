@@ -1,19 +1,15 @@
 //! Telas de ordem de serviço: lista, nova OS e detalhe.
 use crate::api;
 use crate::models::*;
-use crate::{Route, use_token};
+use crate::Route;
 use dioxus::prelude::*;
 
 #[component]
 pub fn OsList() -> Element {
-    let Some(token) = use_token() else { return rsx! {} };
     let mut search = use_signal(String::new);
     let mut status = use_signal(String::new);
     let mut page = use_signal(|| 0usize);
-    let orders = use_resource(move || {
-        let token = token.clone();
-        async move { api::list_service_orders(token, search(), status(), page()).await }
-    });
+    let orders = use_resource(move || async move { api::list_service_orders(search(), status(), page()).await });
 
     rsx! {
         main { class: "page",
@@ -66,7 +62,6 @@ pub fn OsList() -> Element {
 
 #[component]
 pub fn OsNew() -> Element {
-    let Some(token) = use_token() else { return rsx! {} };
     let nav = navigator();
     let mut os = use_signal(NewOs::default);
     let mut item = use_signal(|| OsItem { quantity: 1, ..Default::default() });
@@ -74,7 +69,6 @@ pub fn OsNew() -> Element {
     let mut busy = use_signal(|| false);
 
     let submit = move |e: FormEvent| {
-        let token = token.clone();
         async move {
             e.prevent_default();
             if let Err(msg) = os.read().validate() {
@@ -82,7 +76,7 @@ pub fn OsNew() -> Element {
                 return;
             }
             busy.set(true);
-            match api::create_service_order(token, os()).await {
+            match api::create_service_order(os()).await {
                 Ok(id) => { nav.replace(Route::OsDetail { id }); }
                 Err(err) => error.set(Some(err.to_string())),
             }
@@ -182,20 +176,19 @@ pub fn OsNew() -> Element {
 
 #[component]
 pub fn OsDetail(id: String) -> Element {
-    let Some(token) = use_token() else { return rsx! {} };
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
     let mut detail = use_resource({
-        let (token, id) = (token.clone(), id.clone());
-        move || api::get_service_order(token.clone(), id.clone())
+        let id = id.clone();
+        move || api::get_service_order(id.clone())
     });
 
     let set_status = use_callback(move |(from, to): (String, String)| {
-        let (token, id) = (token.clone(), id.clone());
+        let id = id.clone();
         spawn(async move {
             busy.set(true);
             error.set(None);
-            match api::change_status(token, id, from, to).await {
+            match api::change_status(id, from, to).await {
                 Ok(()) => detail.restart(),
                 Err(err) => error.set(Some(err.to_string())),
             }

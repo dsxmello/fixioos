@@ -54,7 +54,7 @@ mod sb {
             return "Sua assinatura venceu. Renove para continuar.".into();
         }
         if status == 401 || body.contains("JWT expired") {
-            return "Sessão expirada, entre novamente.".into();
+            return super::session::EXPIRED.into();
         }
         // RAISE EXCEPTION das funções do banco (P0001) são mensagens escritas para o usuário.
         #[derive(serde::Deserialize)]
@@ -128,16 +128,113 @@ mod sb {
     }
 }
 
+/// Sessão em cookie HttpOnly (o JavaScript da página e o app nunca veem o token).
+/// Um cookie só, porque o Dioxus envia um único Set-Cookie por resposta: "access|refresh".
 #[cfg(feature = "server")]
-use {reqwest::Method, sb::*, serde_json::json};
+mod session {
+    use super::sb::{fail, json, req};
+    use base64::Engine;
+    use dioxus::fullstack::{FullstackContext, http};
+    use dioxus::prelude::ServerFnError;
+    use reqwest::Method;
 
-/// Login por e-mail/senha no Supabase Auth. Devolve o access token.
-#[server]
-pub async fn login(email: String, password: String) -> Result<String, ServerFnError> {
+    pub const EXPIRED: &str = "Sessão expirada, entre novamente.";
+    const COOKIE: &str = "fx_session";
+
     #[derive(serde::Deserialize)]
-    struct Token {
-        access_token: String,
+    pub struct Tokens {
+        pub access_token: String,
+        pub refresh_token: String,
     }
+
+    pub fn parse_cookie(header: &str) -> Option<&str> {
+        header.split(';').find_map(|c| c.trim().strip_prefix("fx_session=")).filter(|v| !v.is_empty())
+    }
+
+    /// Validade (exp) do JWT, sem verificar assinatura: quem verifica é o Supabase a cada chamada.
+    pub fn jwt_exp(jwt: &str) -> Option<u64> {
+        #[derive(serde::Deserialize)]
+        struct Claims {
+            exp: u64,
+        }
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(jwt.split('.').nth(1)?).ok()?;
+        serde_json::from_slice::<Claims>(&payload).ok().map(|c| c.exp)
+    }
+
+    /// Grava (Some) ou apaga (None) o cookie da sessão na resposta.
+    pub fn write(tokens: Option<&Tokens>) {
+        let Some(ctx) = FullstackContext::current() else { return };
+        let (value, max_age) = match tokens {
+            Some(t) => (format!("{}|{}", t.access_token, t.refresh_token), 60 * 60 * 24 * 30),
+            None => (String::new(), 0),
+        };
+        // Secure sempre, exceto em desenvolvimento local sem HTTPS (COOKIE_INSECURE=1).
+        let secure = if std::env::var_os("COOKIE_INSECURE").is_some() { "" } else { "; Secure" };
+        let cookie = format!("{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}");
+        if let Ok(v) = http::HeaderValue::from_str(&cookie) {
+            ctx.add_response_header(http::header::SET_COOKIE, v);
+        }
+    }
+
+    async fn refresh(refresh_token: &str) -> Result<Tokens, ServerFnError> {
+        json(
+            req(Method::POST, "/auth/v1/token?grant_type=refresh_token", None)?
+                .json(&serde_json::json!({ "refresh_token": refresh_token })),
+        )
+        .await
+    }
+
+    /// Access token válido da requisição atual; renova antes de expirar.
+    pub async fn access_token() -> Result<String, ServerFnError> {
+        let raw = FullstackContext::current()
+            .and_then(|ctx| {
+                let parts = ctx.parts_mut();
+                let header = parts.headers.get(http::header::COOKIE)?.to_str().ok()?;
+                parse_cookie(header).map(str::to_string)
+            })
+            .ok_or_else(|| fail(EXPIRED))?;
+        let (access, refresh_token) = raw.split_once('|').ok_or_else(|| fail(EXPIRED))?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if jwt_exp(access).is_some_and(|exp| exp > now + 60) {
+            return Ok(access.to_string());
+        }
+        match refresh(refresh_token).await {
+            Ok(t) => {
+                write(Some(&t));
+                Ok(t.access_token)
+            }
+            Err(_) => {
+                write(None);
+                Err(fail(EXPIRED))
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn le_cookie_e_exp() {
+            assert_eq!(parse_cookie("a=1; fx_session=x|y; b=2"), Some("x|y"));
+            assert_eq!(parse_cookie("fx_session="), None);
+            assert_eq!(parse_cookie("other=1"), None);
+            let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"exp":1700000000}"#);
+            assert_eq!(jwt_exp(&format!("h.{payload}.s")), Some(1_700_000_000));
+            assert_eq!(jwt_exp("lixo"), None);
+        }
+    }
+}
+
+#[cfg(feature = "server")]
+use {reqwest::Method, sb::*, serde_json::json, session::*};
+
+/// Login por e-mail/senha no Supabase Auth. Os tokens ficam só no cookie HttpOnly.
+#[server]
+pub async fn login(email: String, password: String) -> Result<(), ServerFnError> {
     let res = req(Method::POST, "/auth/v1/token?grant_type=password", None)?
         .json(&json!({ "email": email.trim(), "password": password }))
         .send()
@@ -147,8 +244,25 @@ pub async fn login(email: String, password: String) -> Result<String, ServerFnEr
     if !res.status().is_success() {
         return Err(fail("E-mail ou senha inválidos."));
     }
-    let token: Token = res.json().await.map_err(|_| fail("Resposta inválida do servidor."))?;
-    Ok(token.access_token)
+    let tokens: Tokens = res.json().await.map_err(|_| fail("Resposta inválida do servidor."))?;
+    write(Some(&tokens));
+    Ok(())
+}
+
+/// Encerra a sessão: revoga o refresh token no Supabase e apaga o cookie.
+#[server]
+pub async fn logout() -> Result<(), ServerFnError> {
+    if let Ok(token) = access_token().await {
+        let _ = send(req(Method::POST, "/auth/v1/logout", Some(&token))?).await;
+    }
+    write(None);
+    Ok(())
+}
+
+/// true se há sessão válida (renova o token se preciso).
+#[server]
+pub async fn session_active() -> Result<bool, ServerFnError> {
+    Ok(access_token().await.is_ok())
 }
 
 pub const PAGE_SIZE: usize = 30;
@@ -156,11 +270,11 @@ pub const PAGE_SIZE: usize = 30;
 /// OS da loja, mais novas primeiro, com busca e filtro de status.
 #[server]
 pub async fn list_service_orders(
-    token: String,
     search: String,
     status: String,
     page: usize,
 ) -> Result<Vec<OsSummary>, ServerFnError> {
+    let token = access_token().await?;
     let offset = (page.min(10_000) * PAGE_SIZE).to_string();
     let limit = PAGE_SIZE.to_string();
     let mut q = vec![
@@ -183,10 +297,11 @@ pub async fn list_service_orders(
 
 /// OS completa com itens e histórico, numa consulta só.
 #[server]
-pub async fn get_service_order(token: String, id: String) -> Result<OsDetail, ServerFnError> {
+pub async fn get_service_order(id: String) -> Result<OsDetail, ServerFnError> {
     if !is_uuid(&id) {
         return Err(fail("OS não encontrada."));
     }
+    let token = access_token().await?;
     let res = req(Method::GET, "/rest/v1/service_orders", Some(&token))?
         .query(&[
             (
@@ -208,8 +323,9 @@ pub async fn get_service_order(token: String, id: String) -> Result<OsDetail, Se
 
 /// Cria a OS (status Pendente), seus itens e a entrada "OS Criada" no histórico.
 #[server]
-pub async fn create_service_order(token: String, os: NewOs) -> Result<String, ServerFnError> {
+pub async fn create_service_order(os: NewOs) -> Result<String, ServerFnError> {
     os.validate().map_err(fail)?;
+    let token = access_token().await?;
     let tenant = tenant_id(&token).await?;
 
     #[derive(serde::Deserialize)]
@@ -274,13 +390,14 @@ pub async fn create_service_order(token: String, os: NewOs) -> Result<String, Se
 /// Muda o status pela RPC transacional `apply_os_status_transition` (status + histórico).
 /// shortcut: não grava a activity "Status de OS Alterado" do TS; portar junto com o módulo de atividades.
 #[server]
-pub async fn change_status(token: String, id: String, from: String, to: String) -> Result<(), ServerFnError> {
+pub async fn change_status(id: String, from: String, to: String) -> Result<(), ServerFnError> {
     if !is_uuid(&id) || !STATUSES.contains(&to.as_str()) || !STATUSES.contains(&from.as_str()) {
         return Err(fail("Status de OS inválido."));
     }
     if PAYMENT_STATUSES.contains(&to.as_str()) {
         return Err(fail("Entrega e pagamento ainda não estão disponíveis nesta versão."));
     }
+    let token = access_token().await?;
     send(req(Method::POST, "/rest/v1/rpc/apply_os_status_transition", Some(&token))?.json(&json!({
         "p_os_id": id,
         "p_new_status": to,

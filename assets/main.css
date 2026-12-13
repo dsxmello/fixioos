@@ -47,3 +47,5 @@ button.link { background: none; color: var(--err); padding: 0 4px; min-height: 0
 .chip.active { background: var(--accent); color: #fff; opacity: 1; }
 .timeline { padding-left: 18px; margin: 0; display: grid; gap: 10px; }
 .timeline p { margin: 2px 0 0; color: var(--muted); }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: var(--card); box-shadow: 0 1px 3px rgb(0 0 0 / .08); position: sticky; top: 0; z-index: 1; }
+.topbar button.link { color: var(--accent); }
