@@ -171,6 +171,7 @@ fn App() -> Element {
     rsx! {
         document::Title { "fixioOS" }
         document::Script { {layout::EARLY_THEME_JS} }
+        document::Script { {layout::RIPPLE_JS} }
         document::Link { rel: "preload", href: FONT_TEXT, r#as: "font", r#type: "font/woff2", crossorigin: "anonymous" }
         document::Style { {format!("@font-face{{font-family:'Plus Jakarta Sans';font-weight:400 800;font-display:swap;src:url({FONT_TEXT}) format('woff2')}}@font-face{{font-family:'Material Symbols Rounded';font-weight:400 600;font-display:block;src:url({FONT_ICONS}) format('woff2')}}")} }
         document::Stylesheet { href: THEME_CSS }

@@ -81,6 +81,23 @@ pub fn apply_theme(color: &str, dark: bool) {
 /// Roda antes do app desenhar: evita o clarão do tema errado.
 pub const EARLY_THEME_JS: &str = "(function(){var r=document.documentElement;r.dataset.theme=localStorage.getItem('fx_theme')||'purple';var d=localStorage.getItem('fx_dark');if(d==='true'||(d===null&&matchMedia('(prefers-color-scheme: dark)').matches))r.classList.add('dark');})();";
 
+/// Ripple do Material: onda a partir do ponto do toque. Um único ouvinte no documento.
+pub const RIPPLE_JS: &str = r#"(function(){if(window.__fxRipple)return;window.__fxRipple=1;
+var sel='button,a.btn,.chip,.nav-item,.quick-btn,.tile-card,.search-btn,[role=tab],.os-tile,.product-card,.board-card';
+document.addEventListener('pointerdown',function(e){
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+var h=e.target.closest&&e.target.closest(sel);if(!h||h.disabled)return;
+if(getComputedStyle(h).position==='static')h.style.position='relative';
+var r=h.getBoundingClientRect(),s=Math.max(r.width,r.height)*2.2;
+var w=document.createElement('span');w.className='ripple-box';
+var c=document.createElement('span');c.className='ripple';
+c.style.cssText='width:'+s+'px;height:'+s+'px;left:'+(e.clientX-r.left-s/2)+'px;top:'+(e.clientY-r.top-s/2)+'px';
+w.appendChild(c);h.appendChild(w);
+var done=function(){c.classList.add('out');setTimeout(function(){w.remove()},400)};
+var up=function(){document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',up);setTimeout(done,120)};
+document.addEventListener('pointerup',up);document.addEventListener('pointercancel',up);
+},{passive:true});})();"#;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
     Hoje,

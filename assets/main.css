@@ -504,3 +504,47 @@ button.small { min-height: 36px; padding: 0 14px; font-size: .85rem; }
 .cal-side h2 { margin: 0; font-size: 1rem; }
 @media (max-width: 900px) { .cal-layout { grid-template-columns: 1fr; } .cal-side { position: static; } }
 @media (max-width: 640px) { .cal-cell { min-height: 60px; padding: 3px; } .cal-ev { font-size: 0; height: 6px; padding: 0; } .month-pill strong { min-width: 110px; } }
+/* --- Movimento Material 3 (ripple, ícones, transições) --- */
+:root { --ease-std: cubic-bezier(.2, 0, 0, 1); --ease-dec: cubic-bezier(.05, .7, .1, 1); --ease-acc: cubic-bezier(.3, 0, .8, .15); }
+.ripple-box { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 0; }
+.ripple { position: absolute; border-radius: 50%; background: currentColor; opacity: .16; scale: 0; animation: ripple-in .45s var(--ease-dec) forwards; transition: opacity .35s linear; }
+.ripple.out { opacity: 0; }
+@keyframes ripple-in { to { scale: 1; } }
+/* Pressionar: encolhe um pouco e volta com mola suave */
+button, a.btn, .chip, .nav-item, .quick-btn, .tile-card, .os-tile, .product-card { transition: scale .2s var(--ease-std), background-color .2s var(--ease-std), color .2s var(--ease-std), border-color .2s var(--ease-std), box-shadow .2s var(--ease-std); }
+button:active:not(:disabled), a.btn:active, .chip:active, .quick-btn:active, .tile-card:active, .os-tile:active, .product-card:active { scale: .96; }
+.nav-item:active { scale: .98; }
+/* Ícones: contorno → preenchido ao ativar, com um pulo leve */
+.icon { transition: font-variation-settings .3s var(--ease-std), scale .2s var(--ease-std), rotate .3s var(--ease-std), color .2s; }
+.nav-item.active .icon, .chip.active .icon, .tick.done .icon, .check-grid li.on .icon { animation: icon-pop .4s var(--ease-dec); }
+.nav-item:hover .icon, .quick-btn:hover .icon, .round:hover .icon { font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24; }
+button:active:not(:disabled) .icon, .nav-item:active .icon { scale: .85; }
+@keyframes icon-pop { 0% { scale: .7; } 60% { scale: 1.12; } 100% { scale: 1; } }
+/* Barra inferior: a pílula do item ativo se abre do centro */
+@media (max-width: 900px) { .bottom-nav .nav-item.active .icon { animation: pill-in .35s var(--ease-dec), icon-pop .4s var(--ease-dec); } }
+@keyframes pill-in { from { clip-path: inset(0 35% round 999px); } to { clip-path: inset(0 0 round 999px); } }
+/* Interruptor: polegar desliza com a curva padrão e cresce ao pressionar */
+.switch, .switch span { transition: background-color .25s var(--ease-std), transform .3s var(--ease-std), scale .2s var(--ease-std); }
+.switch:active span { scale: 1.15; }
+/* Entrada da tela e dos cartões (só opacidade/translate no item, para não afetar elementos fixos) */
+.content > main { animation: fade-in .25s var(--ease-dec) backwards; }
+.os-grid > li, .product-grid > li, .os-list > li, .todo-row, .board-card { animation: item-in .35s var(--ease-dec) backwards; }
+.os-grid > li:nth-child(2), .product-grid > li:nth-child(2), .os-list > li:nth-child(2) { animation-delay: 30ms; }
+.os-grid > li:nth-child(3), .product-grid > li:nth-child(3), .os-list > li:nth-child(3) { animation-delay: 60ms; }
+.os-grid > li:nth-child(4), .product-grid > li:nth-child(4), .os-list > li:nth-child(4) { animation-delay: 90ms; }
+.os-grid > li:nth-child(5), .product-grid > li:nth-child(5), .os-list > li:nth-child(5) { animation-delay: 120ms; }
+.os-grid > li:nth-child(n+6), .product-grid > li:nth-child(n+6), .os-list > li:nth-child(n+6) { animation-delay: 150ms; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes item-in { from { opacity: 0; translate: 0 12px; } }
+/* Janelas: fundo escurece e a janela cresce (no celular sobe de baixo) */
+.modal-scrim { animation: fade-in .2s linear; }
+.sheet { animation: sheet-in .35s var(--ease-dec); }
+@keyframes sheet-in { from { opacity: 0; scale: .9; } }
+@media (max-width: 640px) { .sheet { animation-name: sheet-up; } }
+@keyframes sheet-up { from { translate: 0 100%; } }
+.fab { animation: fab-in .4s var(--ease-dec) backwards .1s; }
+@keyframes fab-in { from { scale: .4; opacity: 0; } }
+.status-pill, .count { transition: background-color .25s var(--ease-std), color .25s var(--ease-std); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}
