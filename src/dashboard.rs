@@ -263,7 +263,28 @@ pub fn Dashboard() -> Element {
                                     small { class: "overline", "Fundo de caixa (somente dinheiro)" }
                                     span { class: if open { "pill ok" } else { "pill off" }, if open { "● Aberto" } else { "● Fechado" } }
                                     p { class: "big-2", "{money(fund)}" }
-                                    Link { class: "btn block", to: crate::Route::Cash {}, if open { "VER CAIXA" } else { "ABRIR CAIXA" } }
+                                    if let Some(f) = &d.cash.open {
+                                        if let [c, x, k] = crate::pay::shift_expenses(f) {
+                                            if c + x + k > 0.0 {
+                                                div { class: "shift-exp",
+                                                    div { class: "between", span { "Despesas do Turno:" } strong { class: "out", "−{money(c + x + k)}" } }
+                                                    div { class: "chips",
+                                                        if x > 0.0 { span { class: "tag pix", "Pix: −{money(x)}" } }
+                                                        if c > 0.0 { span { class: "tag cash", "Dinheiro: −{money(c)}" } }
+                                                        if k > 0.0 { span { class: "tag card", "Cartão: −{money(k)}" } }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if open {
+                                        div { class: "fund-actions",
+                                            Link { class: "btn ok-btn", to: crate::Route::Pdv {}, "PDV" }
+                                            Link { class: "btn secondary round-btn", to: crate::Route::Cash {}, aria_label: "Ver caixa", span { class: "icon", aria_hidden: "true", "payments" } }
+                                        }
+                                    } else {
+                                        Link { class: "btn block", to: crate::Route::Cash {}, "ABRIR CAIXA" }
+                                    }
                                 }
                                 div { class: "pair",
                                     Link { class: "card tile-card", to: crate::Route::OsList {},

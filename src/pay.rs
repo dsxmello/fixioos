@@ -188,9 +188,30 @@ pub fn expected(flow: &OpenCash) -> [f64; 4] {
     out.map(round2)
 }
 
+/// Despesas do turno por forma: [dinheiro, pix, cartão]. Sem forma conta como dinheiro (regra do TS).
+pub fn shift_expenses(flow: &OpenCash) -> [f64; 3] {
+    let mut out = [0.0; 3];
+    for t in flow.transactions.iter().filter(|t| t.kind_type == "expense") {
+        let i = match t.payment_method.as_deref().map(str::to_lowercase).as_deref() {
+            Some("pix") => 1,
+            Some("card" | "credit" | "debit") => 2,
+            _ => 0,
+        };
+        out[i] += t.amount;
+    }
+    out.map(round2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn despesas_do_turno() {
+        let tx = |k: &str, m: Option<&str>, a: f64| CashTx { id: String::new(), kind_type: k.into(), kind: None, amount: a, description: None, payment_method: m.map(String::from), date: None };
+        let flow = OpenCash { transactions: vec![tx("expense", Some("pix"), 10.0), tx("expense", None, 5.0), tx("expense", Some("debit"), 2.5), tx("income", Some("pix"), 99.0)], id: String::new(), date: String::new(), initial_amount: None };
+        assert_eq!(shift_expenses(&flow), [5.0, 10.0, 2.5]);
+    }
 
     fn fees() -> CardFees {
         CardFees { debit: 2.0, credit: BTreeMap::from([(1, 5.0), (6, 10.0)]) }
