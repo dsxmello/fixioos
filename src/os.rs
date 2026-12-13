@@ -177,7 +177,7 @@ pub fn OsNew() -> Element {
             form { class: "card form", onsubmit: submit,
                 fieldset {
                     legend { "Cliente" }
-                    {text!("Nome *", client_name, "text", true)}
+                    {text!("Nome Completo *", client_name, "text", true)}
                     div { class: "row",
                         {text!("Telefone / WhatsApp", client_phone, "tel", false)}
                         {text!("CPF ou RG", client_document)}
@@ -188,14 +188,14 @@ pub fn OsNew() -> Element {
                     legend { "Aparelho" }
                     {text!("Modelo *", device_model, "text", true)}
                     div { class: "row",
-                        {text!("IMEI / Série", device_imei)}
+                        {text!("IMEI / Serial", device_imei)}
                         {text!("Cor", device_color)}
                     }
-                    label { "Defeito relatado *"
+                    label { "Defeito Relatado *"
                         textarea { required: true, rows: 3, value: "{os.read().defect_reported}",
                             oninput: move |e| os.write().defect_reported = e.value() }
                     }
-                    {text!("Acessórios deixados", accessories)}
+                    {text!("Acessórios (Capa, Chip, Cartão SD)", accessories)}
                 }
                 fieldset {
                     legend { "Peças e serviços" }
@@ -670,14 +670,14 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
         form { class: "card form", onsubmit: submit,
             fieldset {
                 legend { "Cliente" }
-                label { "Nome *"
+                label { "Nome Completo *"
                     input { required: true, value: f.read().client_name.clone(), oninput: move |e| f.write().client_name = e.value() }
                 }
                 div { class: "row",
                     {t!("Telefone / WhatsApp", client_phone, "tel")}
-                    {t!("CPF / RG", client_document)}
+                    {t!("CPF ou RG", client_document)}
                 }
-                {t!("Endereço", client_address)}
+                {t!("Endereço do Cliente (Rua, Nº, Bairro, Cidade/UF, CEP)", client_address)}
             }
             fieldset {
                 legend { "Aparelho" }
@@ -689,7 +689,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
                     {t!("Nº de série", serial_number)}
                     {t!("Cor", device_color)}
                 }
-                {t!("Acessórios deixados", accessories)}
+                {t!("Acessórios (Capa, Chip, Cartão SD)", accessories)}
             }
             fieldset {
                 legend { "Senha do aparelho" }
@@ -708,7 +708,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
                         }
                     }
                 }
-                if unlock == "pin" { {t!("Senha", unlock_pattern)} }
+                if unlock == "pin" { {t!("Senha PIN", unlock_pattern)} }
                 if unlock == "pattern" {
                     PatternGrid { value: f.read().unlock_pattern.clone().unwrap_or_default(),
                         on_change: move |p: String| f.write().unlock_pattern = Some(p) }

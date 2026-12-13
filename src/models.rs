@@ -96,7 +96,7 @@ pub const CHECKLIST: [(&str, &str); 6] = [
     ("buttons", "Botões"),
     ("audio", "Áudio / Microfone"),
     ("camera", "Câmeras"),
-    ("charging", "Conector de carga"),
+    ("charging", "Conector Carga"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
