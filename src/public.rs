@@ -208,9 +208,7 @@ pub fn Tracking(token: String) -> Element {
                     if !os.photos.is_empty() {
                         section { class: "card",
                             h2 { "Fotos" }
-                            div { class: "photos",
-                                for url in os.photos.iter() { img { key: "{url}", src: "{url}", alt: "Foto do aparelho", loading: "lazy" } }
-                            }
+                            crate::photos::PhotoGrid { photos: os.photos.clone() }
                         }
                     }
                     section { class: "card",

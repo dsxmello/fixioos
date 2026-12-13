@@ -208,3 +208,66 @@ mod tests {
         assert!(decode_data_url("data:text/html;base64,PGI+").is_none());
     }
 }
+
+/// Visualizador de fotos em tela cheia (ImageViewerModal do TS): setas, zoom, baixar, Esc fecha.
+#[component]
+pub fn ImageViewer(photos: Vec<String>, start: usize, on_close: EventHandler<()>) -> Element {
+    let n = photos.len();
+    let mut i = use_signal(|| start.min(n.saturating_sub(1)));
+    let mut zoom = use_signal(|| false);
+    let mut go = move |d: isize| {
+        if n > 1 {
+            i.set(((i() as isize + d).rem_euclid(n as isize)) as usize);
+            zoom.set(false);
+        }
+    };
+    // Foco no diálogo para o teclado funcionar logo ao abrir
+    use_effect(|| { document::eval("document.getElementById('img-viewer')?.focus()"); });
+    let url = photos.get(i()).cloned().unwrap_or_default();
+    rsx! {
+        div { id: "img-viewer", class: "viewer", role: "dialog", aria_modal: "true", aria_label: "Foto {i() + 1} de {n}", tabindex: "-1",
+            onkeydown: move |e: KeyboardEvent| match e.key() {
+                Key::Escape => on_close.call(()),
+                Key::ArrowRight => go(1),
+                Key::ArrowLeft => go(-1),
+                _ => {}
+            },
+            div { class: "viewer-bar",
+                span { class: "viewer-count", "{i() + 1} / {n}" }
+                button { r#type: "button", class: "round", aria_label: if zoom() { "Diminuir" } else { "Ampliar" }, onclick: move |_| zoom.toggle(),
+                    span { class: "icon", aria_hidden: "true", if zoom() { "zoom_out" } else { "zoom_in" } } }
+                a { class: "round", href: "{url}", download: "foto-{i() + 1}.jpg", target: "_blank", rel: "noopener noreferrer", aria_label: "Baixar foto",
+                    span { class: "icon", aria_hidden: "true", "download" } }
+                button { r#type: "button", class: "round", aria_label: "Fechar", onclick: move |_| on_close.call(()),
+                    span { class: "icon", aria_hidden: "true", "close" } }
+            }
+            div { class: "viewer-stage", onclick: move |_| on_close.call(()),
+                img { key: "{url}", class: if zoom() { "zoomed" } else { "" }, src: "{url}", alt: "Foto do aparelho {i() + 1}",
+                    onclick: move |e| { e.stop_propagation(); zoom.toggle(); } }
+            }
+            if n > 1 {
+                button { r#type: "button", class: "round viewer-nav prev", aria_label: "Foto anterior", onclick: move |_| go(-1),
+                    span { class: "icon", aria_hidden: "true", "chevron_left" } }
+                button { r#type: "button", class: "round viewer-nav next", aria_label: "Próxima foto", onclick: move |_| go(1),
+                    span { class: "icon", aria_hidden: "true", "chevron_right" } }
+            }
+        }
+    }
+}
+
+/// Grade de miniaturas que abre o visualizador.
+#[component]
+pub fn PhotoGrid(photos: Vec<String>) -> Element {
+    let mut open = use_signal(|| None::<usize>);
+    rsx! {
+        div { class: "photos",
+            for (k, url) in photos.iter().enumerate() {
+                button { key: "{url}", r#type: "button", class: "photo-btn", aria_label: "Ampliar foto {k + 1}", onclick: move |_| open.set(Some(k)),
+                    img { src: "{url}", alt: "Foto do aparelho", loading: "lazy" } }
+            }
+        }
+        if let Some(k) = open() {
+            ImageViewer { photos: photos.clone(), start: k, on_close: move |_| open.set(None) }
+        }
+    }
+}

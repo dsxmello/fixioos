@@ -542,6 +542,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
     let mut removed = use_signal(Vec::<String>::new);
+    let mut viewing = use_signal(|| None::<usize>);
     let mut saved = use_signal(|| false);
     let id = os.id.clone();
     // Fotos atuais (podem ter chegado por upload depois que o formulário abriu), menos as removidas aqui.
@@ -694,13 +695,18 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
                 }
                 {area!("Observações para o cliente", public_notes)}
             }
+            if let Some(k) = viewing() {
+                crate::photos::ImageViewer { photos: photos.clone(), start: k, on_close: move |_| viewing.set(None) }
+            }
             if !photos.is_empty() {
                 fieldset {
                     legend { "Fotos" }
                     div { class: "photos",
                         for url in photos.clone() {
                             div { key: "{url}", class: "photo",
-                                img { src: "{url}", alt: "Foto do aparelho", loading: "lazy" }
+                                button { r#type: "button", class: "photo-btn", aria_label: "Ampliar foto",
+                                    onclick: { let i = photos.iter().position(|p| *p == url).unwrap_or(0); move |_| viewing.set(Some(i)) },
+                                    img { src: "{url}", alt: "Foto do aparelho", loading: "lazy" } }
                                 button { r#type: "button", class: "link",
                                     onclick: {
                                         let url = url.clone();
