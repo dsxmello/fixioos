@@ -27,5 +27,6 @@ Desktop apontando para um servidor publicado: `FIXIOOS_SERVER_URL=https://seu-se
 
 ## Status da migração
 - [x] Login (Supabase Auth)
-- [x] Lista de ordens de serviço
-- [ ] Demais módulos (OS completa, PDV, financeiro, contratos, estoque, loja, cobrança, push, IA)
+- [x] Ordens de serviço: lista (busca, filtro, paginação), nova OS com itens, detalhe, histórico e troca de status
+- [ ] OS: entrega/pagamento (caixa, cashback, estoque), edição, fotos, checklist, senha de desbloqueio, impressão, link público
+- [ ] Demais módulos (PDV, financeiro, contratos, estoque, loja, cobrança, push, IA)

@@ -1,0 +1,287 @@
+//! Telas de ordem de serviço: lista, nova OS e detalhe.
+use crate::api;
+use crate::models::*;
+use crate::{Route, use_token};
+use dioxus::prelude::*;
+
+#[component]
+pub fn OsList() -> Element {
+    let Some(token) = use_token() else { return rsx! {} };
+    let mut search = use_signal(String::new);
+    let mut status = use_signal(String::new);
+    let mut page = use_signal(|| 0usize);
+    let orders = use_resource(move || {
+        let token = token.clone();
+        async move { api::list_service_orders(token, search(), status(), page()).await }
+    });
+
+    rsx! {
+        main { class: "page",
+            header { class: "page-head",
+                h1 { "Ordens de serviço" }
+                Link { class: "btn", to: Route::OsNew {}, "+ Nova OS" }
+            }
+            div { class: "filters",
+                input { r#type: "search", placeholder: "Buscar cliente, aparelho ou nº da OS",
+                    aria_label: "Buscar", value: search,
+                    oninput: move |e| { search.set(e.value()); page.set(0); } }
+                select { aria_label: "Status", value: status,
+                    onchange: move |e| { status.set(e.value()); page.set(0); },
+                    option { value: "", "Todos os status" }
+                    for s in STATUSES { option { value: s, "{s}" } }
+                }
+            }
+            match &*orders.read() {
+                None => rsx! { p { "Carregando…" } },
+                Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{err}" } },
+                Some(Ok(list)) if list.is_empty() => rsx! { p { class: "muted", "Nenhuma OS encontrada." } },
+                Some(Ok(list)) => rsx! {
+                    ul { class: "os-list",
+                        for os in list.iter() {
+                            li { key: "{os.id}",
+                                Link { class: "card os", to: Route::OsDetail { id: os.id.clone() },
+                                    div { class: "os-head",
+                                        strong { "#{os.os_number.unwrap_or_default()} · {os.client_name}" }
+                                        span { class: "badge", "{os.status}" }
+                                    }
+                                    p { "{os.device_model}" }
+                                    div { class: "os-head",
+                                        span { class: "muted", "{date_br(&os.created_at)}" }
+                                        span { class: "price", "{brl(os.total_price)}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    nav { class: "pager",
+                        button { disabled: page() == 0, onclick: move |_| page -= 1, "Anterior" }
+                        span { "Página {page() + 1}" }
+                        button { disabled: list.len() < api::PAGE_SIZE, onclick: move |_| page += 1, "Próxima" }
+                    }
+                },
+            }
+        }
+    }
+}
+
+#[component]
+pub fn OsNew() -> Element {
+    let Some(token) = use_token() else { return rsx! {} };
+    let nav = navigator();
+    let mut os = use_signal(NewOs::default);
+    let mut item = use_signal(|| OsItem { quantity: 1, ..Default::default() });
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+
+    let submit = move |e: FormEvent| {
+        let token = token.clone();
+        async move {
+            e.prevent_default();
+            if let Err(msg) = os.read().validate() {
+                error.set(Some(msg));
+                return;
+            }
+            busy.set(true);
+            match api::create_service_order(token, os()).await {
+                Ok(id) => { nav.replace(Route::OsDetail { id }); }
+                Err(err) => error.set(Some(err.to_string())),
+            }
+            busy.set(false);
+        }
+    };
+
+    let add_item = move |_| {
+        let it = item();
+        if it.name.trim().is_empty() || it.quantity < 1 {
+            return;
+        }
+        os.write().items.push(it);
+        item.set(OsItem { quantity: 1, ..Default::default() });
+    };
+
+    // Campo de texto ligado a um campo de NewOs.
+    macro_rules! text {
+        ($label:expr, $field:ident) => { text!($label, $field, "text", false) };
+        ($label:expr, $field:ident, $ty:expr, $req:expr) => {
+            rsx! {
+                label { {$label}
+                    input { r#type: $ty, required: $req, value: os.read().$field.clone(),
+                        oninput: move |e| os.write().$field = e.value() }
+                }
+            }
+        };
+    }
+
+    rsx! {
+        main { class: "page narrow",
+            header { class: "page-head",
+                h1 { "Nova OS" }
+                Link { to: Route::OsList {}, "Voltar" }
+            }
+            form { class: "card form", onsubmit: submit,
+                fieldset {
+                    legend { "Cliente" }
+                    {text!("Nome *", client_name, "text", true)}
+                    {text!("Telefone / WhatsApp", client_phone, "tel", false)}
+                }
+                fieldset {
+                    legend { "Aparelho" }
+                    {text!("Modelo *", device_model, "text", true)}
+                    div { class: "row",
+                        {text!("IMEI / Série", device_imei)}
+                        {text!("Cor", device_color)}
+                    }
+                    label { "Defeito relatado *"
+                        textarea { required: true, rows: 3, value: "{os.read().defect_reported}",
+                            oninput: move |e| os.write().defect_reported = e.value() }
+                    }
+                    {text!("Acessórios deixados", accessories)}
+                }
+                fieldset {
+                    legend { "Peças e serviços" }
+                    for (i, it) in os.read().items.iter().enumerate() {
+                        div { key: "{i}", class: "item-row",
+                            span { "{it.quantity}× {it.name}" }
+                            span { "{brl(it.unit_price * it.quantity as f64)}" }
+                            button { r#type: "button", class: "link", aria_label: "Remover {it.name}",
+                                onclick: move |_| { os.write().items.remove(i); }, "Remover" }
+                        }
+                    }
+                    div { class: "row item-add",
+                        label { "Item"
+                            input { value: "{item.read().name}", oninput: move |e| item.write().name = e.value() }
+                        }
+                        label { "Qtd"
+                            input { r#type: "number", min: 1, value: "{item.read().quantity}",
+                                oninput: move |e| item.write().quantity = e.value().parse().unwrap_or(1) }
+                        }
+                        label { "Preço"
+                            input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal",
+                                value: "{item.read().unit_price}",
+                                oninput: move |e| item.write().unit_price = parse_money(&e.value()) }
+                        }
+                        button { r#type: "button", onclick: add_item, "Adicionar" }
+                    }
+                    if os.read().items.is_empty() {
+                        label { "Valor do serviço"
+                            input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal",
+                                value: "{os.read().manual_price}",
+                                oninput: move |e| os.write().manual_price = parse_money(&e.value()) }
+                        }
+                    }
+                    p { class: "total", "Total: {brl(os.read().total_price())}" }
+                }
+                if let Some(msg) = error() {
+                    p { class: "error", role: "alert", "{msg}" }
+                }
+                button { r#type: "submit", disabled: busy(), if busy() { "Salvando…" } else { "Criar OS" } }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn OsDetail(id: String) -> Element {
+    let Some(token) = use_token() else { return rsx! {} };
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+    let mut detail = use_resource({
+        let (token, id) = (token.clone(), id.clone());
+        move || api::get_service_order(token.clone(), id.clone())
+    });
+
+    let set_status = use_callback(move |(from, to): (String, String)| {
+        let (token, id) = (token.clone(), id.clone());
+        spawn(async move {
+            busy.set(true);
+            error.set(None);
+            match api::change_status(token, id, from, to).await {
+                Ok(()) => detail.restart(),
+                Err(err) => error.set(Some(err.to_string())),
+            }
+            busy.set(false);
+        });
+    });
+
+    rsx! {
+        main { class: "page narrow",
+            header { class: "page-head",
+                Link { to: Route::OsList {}, "← Ordens de serviço" }
+            }
+            match &*detail.read() {
+                None => rsx! { p { "Carregando…" } },
+                Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{err}" } },
+                Some(Ok(os)) => {
+                    let current = os.status.clone();
+                    rsx! {
+                        section { class: "card",
+                            div { class: "os-head",
+                                h1 { "OS #{os.os_number.unwrap_or_default()}" }
+                                span { class: "badge", "{os.status}" }
+                            }
+                            p { class: "muted", "Aberta em {date_br(&os.created_at)}" }
+                            dl { class: "facts",
+                                dt { "Cliente" } dd { "{os.client_name}" }
+                                if let Some(p) = &os.client_phone { dt { "Telefone" } dd { "{p}" } }
+                                dt { "Aparelho" } dd { "{os.device_model}" }
+                                if let Some(v) = &os.device_color { dt { "Cor" } dd { "{v}" } }
+                                if let Some(v) = &os.device_imei { dt { "IMEI / Série" } dd { "{v}" } }
+                                if let Some(v) = &os.defect_reported { dt { "Defeito" } dd { "{v}" } }
+                                if let Some(v) = &os.technical_report { dt { "Laudo" } dd { "{v}" } }
+                                if let Some(v) = &os.accessories { dt { "Acessórios" } dd { "{v}" } }
+                            }
+                        }
+                        section { class: "card",
+                            h2 { "Peças e serviços" }
+                            if os.items.is_empty() { p { class: "muted", "Sem itens." } }
+                            for (i, it) in os.items.iter().enumerate() {
+                                div { key: "{i}", class: "item-row",
+                                    span { "{it.quantity}× {it.name}" }
+                                    span { "{brl(it.unit_price * it.quantity as f64)}" }
+                                }
+                            }
+                            p { class: "total", "Total: {brl(os.total_price)}" }
+                        }
+                        section { class: "card",
+                            h2 { "Mudar status" }
+                            div { class: "chips",
+                                for s in STATUSES {
+                                    button {
+                                        class: if s == current { "chip active" } else { "chip" },
+                                        disabled: busy() || s == current || PAYMENT_STATUSES.contains(&s),
+                                        title: if PAYMENT_STATUSES.contains(&s) { "Entrega e pagamento ainda não portados" } else { "" },
+                                        onclick: {
+                                            let from = current.clone();
+                                            move |_| set_status((from.clone(), s.to_string()))
+                                        },
+                                        "{s}"
+                                    }
+                                }
+                            }
+                            if let Some(msg) = error() {
+                                p { class: "error", role: "alert", "{msg}" }
+                            }
+                        }
+                        section { class: "card",
+                            h2 { "Histórico" }
+                            ol { class: "timeline",
+                                for (i, h) in os.history.iter().enumerate() {
+                                    li { key: "{i}",
+                                        strong { "{h.status}" }
+                                        span { class: "muted", " · {date_br(&h.created_at)}" }
+                                        if let Some(d) = &h.description { p { "{d}" } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Aceita "12,50" e "12.50".
+fn parse_money(s: &str) -> f64 {
+    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
+}

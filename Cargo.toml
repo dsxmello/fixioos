@@ -8,9 +8,10 @@ dioxus = { version = "0.7", features = ["router", "fullstack"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
 
 [features]
 default = []
 web = ["dioxus/web"]
 desktop = ["dioxus/desktop"]
-server = ["dioxus/server", "dep:reqwest", "dep:serde_json"]
+server = ["dioxus/server", "dep:reqwest", "dep:serde_json", "dep:uuid"]

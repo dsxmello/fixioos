@@ -1,17 +1,22 @@
 mod api;
 mod models;
+mod os;
 
 use dioxus::prelude::*;
-use models::brl;
+use os::{OsDetail, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
 
 #[derive(Routable, Clone, PartialEq)]
-enum Route {
+pub enum Route {
     #[route("/")]
     Login {},
     #[route("/os")]
-    ServiceOrders {},
+    OsList {},
+    #[route("/os/nova")]
+    OsNew {},
+    #[route("/os/:id")]
+    OsDetail { id: String },
 }
 
 /// Token só em memória: some ao fechar/recarregar, e nunca fica em localStorage (menos exposição a XSS).
@@ -54,7 +59,7 @@ fn Login() -> Element {
             Ok(token) => {
                 password.set(String::new());
                 session.0.set(Some(token));
-                nav.push(Route::ServiceOrders {});
+                nav.push(Route::OsList {});
             }
             Err(err) => error.set(Some(err.to_string())),
         }
@@ -82,37 +87,11 @@ fn Login() -> Element {
     }
 }
 
-#[component]
-fn ServiceOrders() -> Element {
-    let session = use_context::<Session>();
-    let Some(token) = session.0() else {
+/// Token da sessão; sem login manda para a tela de entrada.
+pub fn use_token() -> Option<String> {
+    let token = use_context::<Session>().0();
+    if token.is_none() {
         navigator().replace(Route::Login {});
-        return rsx! {};
-    };
-    let orders = use_resource(move || api::list_service_orders(token.clone()));
-
-    rsx! {
-        main { class: "page",
-            h1 { "Ordens de serviço" }
-            match &*orders.read() {
-                None => rsx! { p { "Carregando…" } },
-                Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{err}" } },
-                Some(Ok(list)) if list.is_empty() => rsx! { p { "Nenhuma OS ainda." } },
-                Some(Ok(list)) => rsx! {
-                    ul { class: "os-list",
-                        for os in list.iter() {
-                            li { key: "{os.id}", class: "card os",
-                                div { class: "os-head",
-                                    strong { "#{os.os_number.unwrap_or_default()} · {os.client_name}" }
-                                    span { class: "badge", "{os.status}" }
-                                }
-                                p { "{os.device_model}" }
-                                p { class: "price", "{brl(os.total_price)}" }
-                            }
-                        }
-                    }
-                },
-            }
-        }
     }
+    token
 }
