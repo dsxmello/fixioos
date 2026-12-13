@@ -102,6 +102,7 @@ pub fn Inventory() -> Element {
         }
     };
     let q = search().to_lowercase();
+    let mut category = use_signal(String::new);
 
     rsx! {
         main { class: "page",
@@ -111,10 +112,13 @@ pub fn Inventory() -> Element {
                     Link { class: "chip active", to: crate::Route::Inventory {}, "Produtos" }
                     Link { class: "chip", to: crate::Route::Services {}, "Serviços" }
                 }
-                button { onclick: move |_| editing.set(Some(Product { for_sale_pdv: Some(true), destination: Some("sale".into()), ..Default::default() })), "+ Produto" }
+                button { class: "desktop-only", onclick: move |_| editing.set(Some(Product { for_sale_pdv: Some(true), destination: Some("sale".into()), ..Default::default() })), "+ Produto" }
             }
+            button { class: "fab", aria_label: "Novo produto", onclick: move |_| editing.set(Some(Product { for_sale_pdv: Some(true), destination: Some("sale".into()), ..Default::default() })),
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
             if let Some(p) = editing() {
-                form { class: "card form", onsubmit: save,
+                div { class: "modal-scrim", onclick: move |_| editing.set(None) }
+                form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Produto", onsubmit: save,
                     h2 { if p.id.is_empty() { "Novo produto" } else { "Editar produto" } }
                     Field { label: "Nome *", required: true, value: p.name.clone(), on_input: move |v| editing.write().as_mut().unwrap().name = v }
                     div { class: "row",
@@ -153,13 +157,29 @@ pub fn Inventory() -> Element {
                     }
                 }
             }
-            div { class: "filters",
-                input { r#type: "search", placeholder: "Buscar produto, categoria ou código", aria_label: "Buscar",
-                    value: search, oninput: move |e| search.set(e.value()) }
-                label { class: "check",
-                    input { r#type: "checkbox", checked: only_low(), onchange: move |e| only_low.set(e.checked()) }
-                    "Só estoque baixo"
+            if let Some(Ok(items)) = &*list.read() {
+                {
+                    let mut cats: Vec<String> = items.iter().filter_map(|p| p.category.clone()).filter(|c| !c.trim().is_empty()).collect();
+                    cats.sort();
+                    cats.dedup();
+                    rsx! {
+                        nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Categorias",
+                            button { role: "tab", aria_selected: category().is_empty() && !only_low(), class: if category().is_empty() && !only_low() { "chip active" } else { "chip" },
+                                onclick: move |_| { category.set(String::new()); only_low.set(false); }, "Todos" }
+                            button { role: "tab", aria_selected: only_low(), class: if only_low() { "chip active" } else { "chip" },
+                                onclick: move |_| { category.set(String::new()); only_low.set(true); }, "Estoque baixo" }
+                            for c in cats {
+                                button { key: "{c}", role: "tab", aria_selected: category() == c, class: if category() == c { "chip active" } else { "chip" },
+                                    onclick: { let c = c.clone(); move |_| { category.set(c.clone()); only_low.set(false); } }, "{c}" }
+                            }
+                        }
+                    }
                 }
+            }
+            div { class: "searchbar",
+                span { class: "icon", aria_hidden: "true", "search" }
+                input { r#type: "search", placeholder: "Buscar por nome ou categoria...", aria_label: "Buscar",
+                    value: search, oninput: move |e| search.set(e.value()) }
             }
             match &*list.read() {
                 None => rsx! { p { "Carregando…" } },
@@ -167,24 +187,32 @@ pub fn Inventory() -> Element {
                 Some(Ok(items)) => {
                     let shown: Vec<&Product> = items.iter()
                         .filter(|p| !only_low() || p.low())
+                        .filter(|p| category().is_empty() || p.category.as_deref() == Some(category().as_str()))
                         .filter(|p| q.is_empty() || [Some(&p.name), p.category.as_ref(), p.barcode.as_ref()]
                             .into_iter().flatten().any(|v| v.to_lowercase().contains(&q)))
                         .collect();
                     let value: f64 = items.iter().map(|p| p.price_cost.unwrap_or(0.0) * p.stock_quantity.unwrap_or(0).max(0) as f64).sum();
                     rsx! {
                         p { class: "muted", "{items.len()} produtos · valor em estoque (custo) {brl(value)}" }
-                        ul { class: "os-list",
+                        ul { class: "product-grid",
                             for p in shown {
                                 li { key: "{p.id}",
-                                    button { class: "card os plain", onclick: { let p = p.clone(); move |_| editing.set(Some(p.clone())) },
-                                        div { class: "os-head",
-                                            strong { "{p.name}" }
-                                            span { class: if p.low() { "badge warn" } else { "badge" }, "{p.stock_quantity.unwrap_or(0)} un" }
+                                    button { class: "card product-card", onclick: { let p = p.clone(); move |_| editing.set(Some(p.clone())) },
+                                        if p.for_sale_pdv == Some(false) { span { class: "test-badge", "Peça de Teste" } }
+                                        div { class: "product-visual", span { class: "icon tile", aria_hidden: "true", "inventory_2" } }
+                                        div { class: "product-info",
+                                            strong { class: "clamp2", "{p.name}" }
+                                            span { class: "os-client", "{p.category.clone().unwrap_or_else(|| \"Geral\".into())}" }
                                         }
-                                        p { "{p.category.clone().unwrap_or_default()}" }
-                                        div { class: "os-head",
-                                            span { class: "muted", "Custo {brl(p.price_cost.unwrap_or(0.0))}" }
-                                            span { class: "price", "{brl(p.price_sell.unwrap_or(0.0))}" }
+                                        div { class: "product-foot",
+                                            div { class: "between",
+                                                span { class: "os-price", "{brl(p.price_sell.unwrap_or(0.0))}" }
+                                                if p.price_cost.unwrap_or(0.0) > 0.0 { small { class: "muted", "Custo: {brl(p.price_cost.unwrap_or(0.0))}" } }
+                                            }
+                                            div { class: "between stock",
+                                                span { class: "os-client", "Estoque:" }
+                                                strong { class: if p.low() { "out" } else { "" }, "{p.stock_quantity.unwrap_or(0)} un" if p.low() { " · baixo" } }
+                                            }
                                         }
                                     }
                                 }
