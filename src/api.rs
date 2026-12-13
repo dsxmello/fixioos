@@ -400,12 +400,14 @@ pub async fn list_service_orders(
     let offset = (page.min(10_000) * PAGE_SIZE).to_string();
     let limit = PAGE_SIZE.to_string();
     let mut q = vec![
-        ("select", "id,os_number,client_name,device_model,status,total_price,created_at".to_string()),
+        ("select", "id,os_number,client_name,device_model,status,total_price,created_at,photos".to_string()),
         ("order", "created_at.desc".into()),
         ("limit", limit),
         ("offset", offset),
     ];
-    if !status.is_empty() {
+    if let Some((_, _, list)) = STAGES.iter().find(|(id, _, _)| *id == status) {
+        q.push(("status", format!("in.({})", list.join(","))));
+    } else if !status.is_empty() {
         if !STATUSES.contains(&status.as_str()) {
             return Err(fail("Status inválido."));
         }

@@ -10,56 +10,74 @@ use dioxus::prelude::*;
 #[component]
 pub fn OsList() -> Element {
     let mut search = use_signal(String::new);
-    let mut status = use_signal(String::new);
+    let mut stage = use_signal(String::new);
     let mut page = use_signal(|| 0usize);
-    let orders = use_resource(move || async move { api::list_service_orders(search(), status(), page()).await });
-
+    let orders = use_resource(move || async move { api::list_service_orders(search(), stage(), page()).await });
+    let tabs = std::iter::once(("", "Todas")).chain(STAGES.iter().map(|(id, l, _)| (*id, *l)));
     rsx! {
         main { class: "page",
             header { class: "page-head",
-                h1 { "Ordens de serviço" }
-                Link { class: "btn", to: Route::OsNew {}, "+ Nova OS" }
+                div { h1 { "Ordens de Serviço" } p { class: "muted sub", "Gerencie e acompanhe o status das ordens de serviço da sua assistência." } }
+                Link { class: "btn desktop-only", to: Route::OsNew {}, "+ Nova OS" }
             }
-            div { class: "filters",
-                input { r#type: "search", placeholder: "Buscar cliente, aparelho ou nº da OS",
-                    aria_label: "Buscar", value: search,
-                    oninput: move |e| { search.set(e.value()); page.set(0); } }
-                select { aria_label: "Status", value: status,
-                    onchange: move |e| { status.set(e.value()); page.set(0); },
-                    option { value: "", "Todos os status" }
-                    for s in STATUSES { option { value: s, "{s}" } }
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Etapa da OS",
+                for (id, label) in tabs {
+                    button { key: "{id}", role: "tab", aria_selected: stage() == id, class: if stage() == id { "chip active" } else { "chip" },
+                        onclick: move |_| { stage.set(id.to_string()); page.set(0); }, "{label}" }
                 }
             }
+            div { class: "searchbar",
+                span { class: "icon", aria_hidden: "true", "search" }
+                input { r#type: "search", placeholder: "Buscar por cliente, modelo ou ID...", aria_label: "Buscar", value: search,
+                    oninput: move |e| { search.set(e.value()); page.set(0); } }
+            }
             match &*orders.read() {
-                None => rsx! { p { "Carregando…" } },
-                Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{err}" } },
-                Some(Ok(list)) if list.is_empty() => rsx! { p { class: "muted", "Nenhuma OS encontrada." } },
+                None => rsx! { div { class: "os-grid", for i in 0..8 { div { key: "{i}", class: "card skeleton os-tile" } } } },
+                Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{crate::ui::clean_err(err)}" } },
+                Some(Ok(list)) if list.is_empty() => rsx! {
+                    div { class: "empty-state", span { class: "icon", aria_hidden: "true", "build" } p { "Nenhuma OS encontrada." } }
+                },
                 Some(Ok(list)) => rsx! {
-                    ul { class: "os-list",
+                    ul { class: "os-grid",
                         for os in list.iter() {
                             li { key: "{os.id}",
-                                Link { class: "card os", to: Route::OsDetail { id: os.id.clone() },
-                                    div { class: "os-head",
-                                        strong { "#{os.os_number.unwrap_or_default()} · {os.client_name}" }
-                                        span { class: "badge", "{os.status}" }
+                                Link { class: "card os-tile", to: Route::OsDetail { id: os.id.clone() },
+                                    match os.photos.as_ref().and_then(|p| p.first()).filter(|u| u.starts_with("https://")) {
+                                        Some(url) => rsx! { img { class: "os-photo", src: "{url}", alt: "", loading: "lazy" } },
+                                        None => rsx! { span { class: "icon os-icon", aria_hidden: "true", "{device_icon(&os.device_model)}" } },
                                     }
-                                    p { "{os.device_model}" }
-                                    div { class: "os-head",
-                                        span { class: "muted", "{date_br(&os.created_at)}" }
-                                        span { class: "price", "{brl(os.total_price)}" }
-                                    }
+                                    span { class: "status-pill {status_class(&os.status)}", "{os.status}" }
+                                    strong { class: "clamp", "{os.device_model}" }
+                                    span { class: "os-client clamp", "{os.client_name}" }
+                                    span { class: "os-price", if os.total_price > 0.0 { "{brl(os.total_price)}" } else { "---" } }
+                                    span { class: "os-num", "#{os.os_number.unwrap_or_default()}" }
                                 }
                             }
                         }
                     }
-                    nav { class: "pager",
-                        button { disabled: page() == 0, onclick: move |_| page -= 1, "Anterior" }
-                        span { "Página {page() + 1}" }
-                        button { disabled: list.len() < api::PAGE_SIZE, onclick: move |_| page += 1, "Próxima" }
+                    if page() > 0 || list.len() >= api::PAGE_SIZE {
+                        nav { class: "pager",
+                            button { class: "secondary", disabled: page() == 0, onclick: move |_| page -= 1, "Anterior" }
+                            span { "Página {page() + 1}" }
+                            button { class: "secondary", disabled: list.len() < api::PAGE_SIZE, onclick: move |_| page += 1, "Próxima" }
+                        }
                     }
                 },
             }
+            Link { class: "fab", to: Route::OsNew {}, aria_label: "Nova OS", span { class: "icon", aria_hidden: "true", "add" } span { "Nova OS" } }
         }
+    }
+}
+
+/// Cor do status (mesma regra do app TypeScript).
+pub fn status_class(s: &str) -> &'static str {
+    match s {
+        "Pendente" => "st-neutral",
+        "Orçado" => "st-info",
+        "Aguardando Peça" => "st-warn",
+        "Concluído" => "st-ok",
+        "Entregue" => "st-strong",
+        _ => "st-accent",
     }
 }
 

@@ -13,6 +13,24 @@ pub const STATUSES: [&str; 8] = [
     "Reprovado",
 ];
 
+/// Abas da lista de OS (como no app TypeScript): id, rótulo e status de cada etapa.
+pub const STAGES: [(&str, &str, &[&str]); 4] = [
+    ("ABERTAS", "Abertas", &["Pendente", "Em Análise", "Orçado"]),
+    ("PECA", "Aguardando peça", &["Aguardando Peça"]),
+    ("PRONTAS", "Prontas", &["Concluído"]),
+    ("FINALIZADAS", "Finalizadas", &["Entregue", "Pago", "Reprovado"]),
+];
+
+/// Ícone do aparelho pelo modelo.
+pub fn device_icon(model: &str) -> &'static str {
+    let m = model.to_lowercase();
+    if m.contains("iphone") || m.contains("apple") { "phone_iphone" }
+    else if m.contains("ipad") || m.contains("tablet") || m.contains("tab") { "tablet_android" }
+    else if m.contains("watch") { "watch" }
+    else if m.contains("macbook") || m.contains("laptop") { "laptop_mac" }
+    else { "smartphone" }
+}
+
 /// Exigem o fluxo de pagamento (caixa, cashback), que ainda não foi portado.
 pub const PAYMENT_STATUSES: [&str; 2] = ["Entregue", "Pago"];
 
@@ -26,6 +44,8 @@ pub struct OsSummary {
     pub status: String,
     pub total_price: f64,
     pub created_at: String,
+    #[serde(default)]
+    pub photos: Option<Vec<String>>,
 }
 
 /// Item da OS. Os campos opcionais vêm do banco e voltam intactos ao salvar.
