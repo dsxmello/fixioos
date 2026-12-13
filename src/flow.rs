@@ -59,6 +59,7 @@ pub fn Quotes() -> Element {
     let nav = navigator();
     let mut new = use_signal(|| None::<NewOs>);
     let mut error = use_signal(|| None::<String>);
+    let mut search = use_signal(String::new);
 
     let create = move |e: FormEvent| async move {
         e.prevent_default();
@@ -79,10 +80,14 @@ pub fn Quotes() -> Element {
         main { class: "page",
             header { class: "page-head",
                 h1 { "Orçamentos" }
-                button { onclick: move |_| new.set(Some(NewOs::default())), "+ Orçamento rápido" }
+                button { class: "desktop-only", onclick: move |_| new.set(Some(NewOs::default())), "+ Novo Orçamento" }
             }
+            button { class: "fab", aria_label: "Novo Orçamento", onclick: move |_| new.set(Some(NewOs::default())),
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo Orçamento" } }
             if let Some(os) = new() {
-                form { class: "card form", onsubmit: create,
+                div { class: "modal-scrim", onclick: move |_| new.set(None) }
+                form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Novo orçamento", onsubmit: create,
+                    h2 { "Novo Orçamento" }
                     div { class: "row",
                         Field { label: "Cliente *", required: true, value: os.client_name.clone(), on_input: move |v| new.write().as_mut().unwrap().client_name = v }
                         Field { label: "WhatsApp", kind: "tel", value: os.client_phone.clone(), on_input: move |v| new.write().as_mut().unwrap().client_phone = v }
@@ -97,22 +102,40 @@ pub fn Quotes() -> Element {
                     }
                 }
             }
-            nav { class: "chips", role: "tablist",
-                for (k, label) in [("waiting", "Aguardando cliente"), ("approved", "Aprovados"), ("rejected", "Recusados")] {
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Situação do orçamento",
+                for (k, label) in [("waiting", "Aguardando"), ("approved", "Aprovados"), ("rejected", "Reprovados"), ("site", "Do site")] {
                     button { role: "tab", aria_selected: filter() == k, class: if filter() == k { "chip active" } else { "chip" },
-                        onclick: move |_| filter.set(k.into()), "{label}" }
+                        onclick: move |_| { filter.set(k.into()); search.set(String::new()); }, "{label}" }
+                }
+            }
+            if filter() != "site" {
+                div { class: "searchbar",
+                    span { class: "icon", aria_hidden: "true", "search" }
+                    input { r#type: "search", placeholder: "Buscar por cliente, aparelho ou defeito...", aria_label: "Buscar", value: search, oninput: move |e| search.set(e.value()) }
                 }
             }
             if base_url.is_empty() {
                 p { class: "muted", "Configure PUBLIC_URL no servidor para enviar o link de aprovação." }
             }
+            if filter() == "site" {
+                crate::storefront::Requests {}
+            } else {
             match &*list.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { div { class: "os-list", for i in 0..3 { div { key: "{i}", class: "card skeleton" } } } },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum orçamento aqui." } },
-                Some(Ok(items)) => rsx! {
+                Some(Ok(items)) if items.is_empty() => rsx! { div { class: "empty-state", span { class: "icon", aria_hidden: "true", "request_quote" } p { "Nenhum orçamento aqui." } } },
+                Some(Ok(items)) => {
+                    let sq = search().to_lowercase();
+                    let shown: Vec<&QuoteCard> = items.iter().filter(|q| sq.is_empty()
+                        || q.client_name.to_lowercase().contains(&sq) || q.device_model.to_lowercase().contains(&sq)
+                        || q.defect_reported.as_deref().unwrap_or_default().to_lowercase().contains(&sq)).collect();
+                    let potential: f64 = shown.iter().map(|q| q.total_price).sum();
+                    rsx! {
+                    if filter() == "waiting" && !shown.is_empty() {
+                        p { class: "muted small", "{shown.len()} aguardando aprovação • {brl(potential)} em potencial" }
+                    }
                     ul { class: "os-list",
-                        for q in items.iter() {
+                        for q in shown {
                             li { key: "{q.id}", class: "card",
                                 div { class: "os-head",
                                     Link { to: Route::OsDetail { id: q.id.clone() }, strong { "#{q.os_number.unwrap_or_default()} · {q.client_name}" } }
@@ -130,7 +153,9 @@ pub fn Quotes() -> Element {
                             }
                         }
                     }
+                    }
                 },
+            }
             }
         }
     }

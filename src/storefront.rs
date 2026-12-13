@@ -557,7 +557,7 @@ pub fn OnlineStore() -> Element {
 }
 
 #[component]
-fn Requests() -> Element {
+pub fn Requests() -> Element {
     let nav = navigator();
     let mut list = use_resource(list_requests);
     let mut error = use_signal(|| None::<String>);
