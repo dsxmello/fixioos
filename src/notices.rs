@@ -237,16 +237,23 @@ pub async fn list_events(month: String, tz: String) -> Result<Vec<Event>, Server
 }
 
 #[server]
-pub async fn create_event(title: String, description: String, when_local: String, tz: String) -> Result<(), ServerFnError> {
+pub async fn create_event(title: String, description: String, when_local: String, tz: String, kind: String, os_id: Option<String>) -> Result<(), ServerFnError> {
     use crate::api::{db::*, sb::fail};
     let date = local_to_ts(&when_local, &tz).ok_or_else(|| fail("Data inválida."))?;
     if title.trim().is_empty() || !text_ok(&title, 200) || !text_ok(&description, 2000) {
         return Err(fail("Preencha o título."));
     }
+    // O banco só aceita estes tipos (CHECK em calendar_events.type)
+    if !matches!(kind.as_str(), "pickup" | "parts" | "other") {
+        return Err(fail("Tipo inválido."));
+    }
+    if let Some(id) = &os_id {
+        check_id(id)?;
+    }
     let db = Db::new().await?;
     db.insert::<serde_json::Value>("calendar_events", &serde_json::json!({
         "user_id": db.tenant().await?, "title": title.trim(), "description": Some(description.trim()).filter(|d| !d.is_empty()),
-        "date": date, "type": "event",
+        "date": date, "type": kind, "os_id": os_id,
     }))
     .await?;
     Ok(())
@@ -287,13 +294,18 @@ pub fn Agenda() -> Element {
     let mut month = use_signal(|| today_iso()[..7].to_string());
     let mut list = use_resource(move || list_events(month(), tz_offset()));
     let mut new = use_signal(|| None::<(String, String, String)>);
+    let mut kind = use_signal(|| "other".to_string());
+    let mut os_link = use_signal(|| None::<String>);
+    let orders = use_resource(|| crate::api::list_service_orders(String::new(), String::new(), 0));
     let mut error = use_signal(|| None::<String>);
     let create = move |e: FormEvent| async move {
         e.prevent_default();
         let Some((t, d, w)) = new() else { return };
-        match create_event(t, d, w, tz_offset()).await {
+        match create_event(t, d, w, tz_offset(), kind(), os_link()).await {
             Ok(()) => {
                 new.set(None);
+                kind.set("other".into());
+                os_link.set(None);
                 list.restart();
             }
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
@@ -335,6 +347,24 @@ pub fn Agenda() -> Element {
                     Field { label: "Título *", required: true, value: t, on_input: move |v| new.write().as_mut().unwrap().0 = v }
                     Field { label: "Quando", kind: "datetime-local", value: w, on_input: move |v| new.write().as_mut().unwrap().2 = v }
                     Area { label: "Descrição", value: d, on_input: move |v| new.write().as_mut().unwrap().1 = v }
+                    label { "Tipo do Compromisso"
+                        select { value: kind, onchange: move |e| kind.set(e.value()),
+                            option { value: "pickup", "Retirada de Aparelho" }
+                            option { value: "parts", "Chegada de Peça" }
+                            option { value: "other", "Outro" }
+                        }
+                    }
+                    label { "Vincular OS (Opcional)"
+                        select { onchange: move |e| os_link.set(Some(e.value()).filter(|v| !v.is_empty())),
+                            option { value: "", "Nenhuma" }
+                            if let Some(Ok(list)) = &*orders.read() {
+                                for o in list.iter().filter(|o| !matches!(o.status.as_str(), "Entregue" | "Pago" | "Reprovado")) {
+                                    option { key: "{o.id}", value: "{o.id}", selected: os_link().as_deref() == Some(o.id.as_str()),
+                                        "#{o.os_number.unwrap_or_default()} · {o.client_name} · {o.device_model}" }
+                                }
+                            }
+                        }
+                    }
                     div { class: "actions",
                         button { r#type: "submit", "Salvar" }
                         button { r#type: "button", class: "secondary", onclick: move |_| new.set(None), "Cancelar" }
