@@ -8,6 +8,11 @@ const LABELS: [&str; 4] = ["Dinheiro", "Pix", "Débito", "Crédito"];
 
 #[component]
 pub fn Cash() -> Element {
+    rsx! { crate::financial::Financial {} }
+}
+
+#[component]
+pub fn CashPanel() -> Element {
     let mut state = use_resource(api::cash_state);
     let mut amount = use_signal(|| None::<f64>);
     let mut counted = use_signal(|| None::<[f64; 4]>);
@@ -40,8 +45,12 @@ pub fn Cash() -> Element {
             let suggested = last_closed_amount.unwrap_or(0.0);
             let value = amount().unwrap_or(suggested);
             rsx! {
-                section { class: "card form",
-                    h2 { "Caixa fechado" }
+                div { class: "closed-hero",
+                    span { class: "icon lock", aria_hidden: "true", "lock" }
+                    h2 { "Caixa Fechado" }
+                    p { class: "muted", "Nenhum movimento registrado para hoje. Abra o caixa para começar a vender." }
+                }
+                section { class: "card form narrow-card",
                     label { "Dinheiro na gaveta para abrir"
                         input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal", value: "{value}",
                             oninput: move |e| amount.set(Some(parse(e.value()))) }
@@ -49,7 +58,7 @@ pub fn Cash() -> Element {
                     if last_closed_amount.is_some_and(|l| (l - value).abs() > 0.01) {
                         p { class: "muted", "Diferente do último fechamento ({brl(suggested)}): será lançado um ajuste de abertura." }
                     }
-                    button { disabled: busy(), onclick: move |_| run(Box::pin(api::open_cash(value))), "Abrir caixa" }
+                    button { class: "block", disabled: busy(), onclick: move |_| run(Box::pin(api::open_cash(value))), "Abrir Caixa" }
                 }
             }
         }
@@ -59,10 +68,39 @@ pub fn Cash() -> Element {
             let diff: Vec<f64> = (0..4).map(|i| round2(cnt[i] - exp[i])).collect();
             let big = diff.iter().any(|d| d.abs() >= 5.0);
             let id = flow.id.clone();
+            let initial = flow.initial_amount.unwrap_or(0.0);
+            let gross: f64 = flow.transactions.iter().filter(|t| t.kind_type == "income").map(|t| t.amount).sum();
+            let out: f64 = flow.transactions.iter().filter(|t| t.kind_type != "income").map(|t| t.amount).sum();
+            let net = round2(gross - out);
+            let margin = if gross > 0.0 { (net / gross * 100.0).round() } else { 0.0 };
             rsx! {
+                div { class: "fin-cards",
+                    div { class: "card fin-main",
+                        small { class: "cap", "Saldo em Caixa" }
+                        strong { "{brl(initial + net)}" }
+                        small { class: "muted", "Fundo Inicial ({brl(initial)}) + Líquido" }
+                    }
+                    div { class: "card fin-card",
+                        div { class: "fin-label", span { class: "icon tile ok", aria_hidden: "true", "payments" } small { class: "cap", "Faturamento Bruto" } }
+                        strong { class: "pos", "{brl(gross)}" }
+                        small { class: "muted", "Total de Entradas no Turno" }
+                    }
+                    div { class: "card fin-card",
+                        div { class: "fin-label", span { class: "icon tile", aria_hidden: "true", "account_balance_wallet" } small { class: "cap", "Faturamento Líquido" } }
+                        strong { "{brl(net)}" }
+                        small { class: "muted", "{margin}% margem" }
+                    }
+                    div { class: "card fin-card",
+                        div { class: "fin-label", span { class: "icon tile bad", aria_hidden: "true", "trending_down" } small { class: "cap", "Saídas" } }
+                        strong { class: "neg", "{brl(out)}" }
+                        small { class: "muted", "Despesas, sangrias e pagamentos" }
+                    }
+                }
                 section { class: "card",
-                    h2 { "Caixa aberto" }
-                    p { class: "muted", "Desde {date_br(&flow.date)}" }
+                    div { class: "between",
+                        h2 { "Movimentos do turno" }
+                        small { class: "muted", "Aberto desde {date_br(&flow.date)}" }
+                    }
                     ul { class: "tx-list",
                         if flow.transactions.is_empty() { li { class: "muted", "Nenhum lançamento ainda." } }
                         for t in flow.transactions.iter() {
@@ -104,10 +142,7 @@ pub fn Cash() -> Element {
     };
 
     rsx! {
-        main { class: "page narrow",
-            h1 { "Caixa" }
-            {body}
-            if let Some(msg) = error() { p { class: "error", role: "alert", "{msg}" } }
-        }
+        {body}
+        if let Some(msg) = error() { p { class: "error", role: "alert", "{msg}" } }
     }
 }

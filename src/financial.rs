@@ -215,6 +215,7 @@ pub async fn toggle_fixed_paid(id: String, month: String, method: String) -> Res
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
+    Cash,
     Moves,
     Fixed,
     History,
@@ -223,19 +224,19 @@ enum Tab {
 
 #[component]
 pub fn Financial() -> Element {
-    let mut tab = use_signal(|| Tab::Moves);
+    let mut tab = use_signal(|| Tab::Cash);
     rsx! {
-        main { class: "page narrow",
+        main { class: "page",
             header { class: "page-head",
-                h1 { "Financeiro" }
-                Link { to: crate::Route::Cash {}, "Caixa →" }
+                div { h1 { "Financeiro" } p { class: "muted sub", "Controle o fluxo de caixa, despesas recorrentes e histórico." } }
             }
-            nav { class: "chips", role: "tablist",
-                for (t, label) in [(Tab::Moves, "Movimentar"), (Tab::Fixed, "Despesas fixas"), (Tab::History, "Caixas fechados"), (Tab::Report, "Relatório")] {
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Financeiro",
+                for (t, label) in [(Tab::Cash, "Caixa do Dia"), (Tab::Moves, "Movimentações"), (Tab::Report, "Relatórios"), (Tab::Fixed, "Despesas Fixas"), (Tab::History, "Histórico")] {
                     button { role: "tab", aria_selected: tab() == t, class: if tab() == t { "chip active" } else { "chip" }, onclick: move |_| tab.set(t), "{label}" }
                 }
             }
             match tab() {
+                Tab::Cash => rsx! { crate::cash::CashPanel {} },
                 Tab::Moves => rsx! { Moves {} },
                 Tab::Fixed => rsx! { Fixed {} },
                 Tab::History => rsx! { History {} },

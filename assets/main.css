@@ -548,3 +548,20 @@ button:active:not(:disabled) .icon, .nav-item:active .icon { scale: .85; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
+/* --- Financeiro / Caixa do Dia (igual ao TypeScript) --- */
+.closed-hero { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 40px 16px 16px; }
+.closed-hero h2 { margin: 0; font-size: 1.5rem; }
+.closed-hero p { max-width: 420px; margin: 0; }
+.icon.lock { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font-size: 48px; background: var(--md-sys-color-error-container); color: var(--err); border: 1px solid color-mix(in srgb, var(--err) 20%, transparent); }
+.narrow-card { max-width: 420px; margin: 0 auto; width: 100%; }
+button.block { width: 100%; }
+.fin-cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 16px; }
+.fin-cards .card { display: grid; gap: 6px; align-content: start; }
+.fin-cards strong { font-size: 1.5rem; font-weight: 800; }
+.fin-main { border: 2px solid var(--accent); position: relative; overflow: hidden; }
+.fin-main strong { font-size: 2.2rem; font-weight: 900; color: var(--accent); }
+.fin-label { display: flex; align-items: center; gap: 10px; }
+.cap { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.icon.tile.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.icon.tile.bad { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
+.pos { color: var(--ok); } .neg { color: var(--err); }
