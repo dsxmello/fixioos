@@ -165,7 +165,7 @@ h1 { font-weight: 800; letter-spacing: -.02em; }
 .nav-item.active .icon { font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 24; }
 .nav-item.logout { color: var(--fg); font-weight: 600; }
 .content { min-width: 0; }
-.content .page { max-width: 1280px; padding: 24px; }
+.content .page { max-width: 1920px; padding: 24px; }
 .content .page.narrow { max-width: 760px; }
 .bottom-nav, .scrim { display: none; }
 .icon-btn { background: none; color: var(--fg); padding: 8px; min-height: 44px; min-width: 44px; display: grid; place-items: center; }
@@ -831,3 +831,5 @@ button.store-card { width: 100%; text-align: left; font: inherit; color: inherit
 .store-option.current .icon, .store-option .icon.spin { color: var(--accent); }
 .icon.spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.account-sheet .name-row { display: flex; gap: 8px; align-items: flex-end; }
+.account-sheet .name-row > :first-child { flex: 1; }

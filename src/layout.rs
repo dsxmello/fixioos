@@ -17,6 +17,8 @@ pub struct Me {
     /// Lojas do login: (id, nome, papel), para trocar de loja
     pub stores: Vec<(String, String, String)>,
     pub tenant: String,
+    /// Nome completo da pessoa (o `name` é só o primeiro, para a saudação)
+    pub person: String,
 }
 
 pub const THEMES: [(&str, &str); 11] = [
@@ -51,8 +53,24 @@ pub async fn me() -> Result<Me, ServerFnError> {
         user_metadata: serde_json::Value,
     }
     let u: U = json(req(reqwest::Method::GET, "/auth/v1/user", Some(&db.token))?).await.unwrap_or_default();
-    let meta = |k: &str| u.user_metadata[k].as_str().map(str::to_string);
-    let name = meta("full_name").or_else(|| meta("name")).or_else(|| u.email.as_deref().and_then(|e| e.split('@').next()).map(str::to_string)).unwrap_or_default();
+    let meta = |k: &str| u.user_metadata[k].as_str().map(str::to_string).filter(|s| !s.trim().is_empty());
+    // Mesma ordem do TS: nome escolhido, nome na equipe, nome do cadastro, e-mail
+    #[derive(Deserialize)]
+    struct Member {
+        display_name: Option<String>,
+    }
+    let team_name = match crate::api::session::jwt_sub(&db.token) {
+        Some(uid) => db
+            .get::<Vec<Member>>("store_members", &[("select", "display_name".into()), ("tenant_id", format!("eq.{tenant}")), ("user_id", format!("eq.{uid}"))])
+            .await
+            .ok()
+            .and_then(|v| v.into_iter().next())
+            .and_then(|m| m.display_name)
+            .filter(|s| !s.trim().is_empty()),
+        None => None,
+    };
+    let name = meta("display_name").or(team_name).or_else(|| meta("full_name")).or_else(|| meta("name"))
+        .or_else(|| u.email.as_deref().and_then(|e| e.split('@').next()).map(str::to_string)).unwrap_or_default();
     let first = name.split_whitespace().next().unwrap_or_default().to_string();
     #[derive(Deserialize, Default)]
     struct Ctx {
@@ -73,6 +91,7 @@ pub async fn me() -> Result<Me, ServerFnError> {
         role: ctx.role.unwrap_or_else(|| "owner".into()),
         stores: ctx.tenants.into_iter().map(|t| (t.tenant_id, t.name.unwrap_or_else(|| "Minha loja".into()), t.role.unwrap_or_default())).collect(),
         tenant,
+        person: name.trim().to_string(),
     })
 }
 
@@ -176,7 +195,7 @@ fn initials(s: &str) -> String {
 
 #[component]
 pub fn Shell(on_logout: EventHandler<()>) -> Element {
-    let me = use_resource(me);
+    let mut me = use_resource(me);
     let mut open = use_signal(|| false);
     let mut search = use_signal(|| false);
     let cur = use_route::<Route>();
@@ -210,7 +229,7 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                 button { class: "store-card", aria_haspopup: "dialog", onclick: move |_| account.set(true),
                     if let Some(l) = &m.logo { img { class: "avatar", src: "{l}", alt: "" } } else { span { class: "avatar", "{initials(&m.store)}" } }
                     span { class: "who",
-                        strong { if m.name.is_empty() { "Minha conta" } else { "{m.name}" } }
+                        strong { if m.person.is_empty() { "Minha conta" } else { "{m.person}" } }
                         small { "{sub}" }
                     }
                     span { class: "icon", aria_hidden: "true", if can_switch { "unfold_more" } else { "chevron_right" } }
@@ -263,7 +282,7 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                 }
             }
             if account() {
-                AccountSheet { me: m.clone(), on_close: move |_| account.set(false) }
+                AccountSheet { me: m.clone(), on_close: move |_| account.set(false), on_saved: move |_| me.restart() }
             }
             crate::search::SmartSearch { open: search }
         }
@@ -387,11 +406,40 @@ mod tests {
     }
 }
 
+/// Nome que a própria pessoa escolheu: fica no login e vale em todas as lojas.
+#[server]
+pub async fn update_display_name(name: String) -> Result<(), ServerFnError> {
+    use crate::api::sb::*;
+    let name = name.trim().to_string();
+    if name.is_empty() || !crate::api::db::text_ok(&name, 60) {
+        return Err(fail("Informe um nome de até 60 caracteres."));
+    }
+    let db = crate::api::db::Db::new().await?;
+    send(req(reqwest::Method::PUT, "/auth/v1/user", Some(&db.token))?.json(&serde_json::json!({ "data": { "display_name": name } }))).await?;
+    Ok(())
+}
+
 /// "Sua conta": loja e papel atuais e, com mais de uma loja, a troca de loja (como no TS).
 #[component]
-fn AccountSheet(me: Me, on_close: EventHandler<()>) -> Element {
+fn AccountSheet(me: Me, on_close: EventHandler<()>, on_saved: EventHandler<()>) -> Element {
     let mut switching = use_signal(|| None::<String>);
     let mut error = use_signal(|| None::<String>);
+    let mut name = use_signal(|| me.person.clone());
+    let mut saving = use_signal(|| false);
+    let mut saved = use_signal(|| None::<String>);
+    let save_name = move |e: FormEvent| async move {
+        e.prevent_default();
+        saving.set(true);
+        error.set(None);
+        match update_display_name(name()).await {
+            Ok(()) => {
+                saved.set(Some("Nome atualizado.".into()));
+                on_saved.call(());
+            }
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+        }
+        saving.set(false);
+    };
     let select = move |id: String, current: bool| async move {
         if current {
             on_close.call(());
@@ -412,7 +460,12 @@ fn AccountSheet(me: Me, on_close: EventHandler<()>) -> Element {
         div { class: "modal-scrim", onclick: move |_| if switching().is_none() { on_close.call(()) } }
         div { class: "card form sheet account-sheet", role: "dialog", aria_modal: "true", aria_label: "Sua conta",
             h2 { "Sua conta" }
-            p { strong { if me.name.is_empty() { "Minha conta" } else { "{me.name}" } } }
+            form { class: "name-row", onsubmit: save_name,
+                crate::ui::Field { label: "Seu nome", value: name(), on_input: move |v| name.set(v) }
+                button { r#type: "submit", disabled: saving() || name().trim().is_empty() || name().trim() == me.person, if saving() { "Salvando…" } else { "Salvar" } }
+            }
+            p { class: "muted", small { "É como você aparece no menu e na saudação, em todas as lojas." } }
+            if let Some(m) = saved() { p { class: "ok", role: "status", "{m}" } }
             if me.stores.len() > 1 {
                 h3 { class: "eyebrow", "Trocar de loja" }
                 for (id, name, role) in me.stores.clone() {
