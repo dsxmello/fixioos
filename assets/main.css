@@ -193,7 +193,7 @@ h1 { font-weight: 800; letter-spacing: -.02em; }
 @media print { .sidebar, .bottom-nav, .scrim { display: none !important; } .shell { display: block; } }
 /* --- Painel (igual ao TypeScript) --- */
 .dash { display: grid; gap: 20px; }
-.dash-grid { display: grid; grid-template-columns: minmax(0, 2.6fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
 .dash .side { display: grid; gap: 16px; }
 .card-head { display: flex; align-items: center; gap: 12px; }
 .card-head h2 { margin: 0; font-size: 1.05rem; }
@@ -235,7 +235,7 @@ h1 { font-weight: 800; letter-spacing: -.02em; }
 .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .trio > div { display: grid; padding: 12px; border-radius: 12px; background: var(--md-sys-color-surface-container-high); }
 .trio small { font-size: .75rem; font-weight: 700; color: var(--muted); }
-.dash-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 20px; align-items: start; }
+.dash-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 20px; align-items: start; }
 .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .quick-btn { display: grid; place-items: center; gap: 8px; min-height: 120px; color: var(--fg); text-decoration: none; font-weight: 600; font-size: .9rem; }
 .quick-btn .icon { color: var(--accent); font-size: 28px; }
