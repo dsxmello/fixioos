@@ -65,3 +65,12 @@ button.secondary { background: #8882; color: var(--fg); }
 .close-grid { display: grid; grid-template-columns: auto 1fr 1fr auto; gap: 8px 12px; align-items: center; }
 .close-grid input { width: 100%; }
 @media (max-width: 560px) { .close-grid { grid-template-columns: 1fr 1fr; } .close-grid > strong { display: none; } }
+.pattern { display: grid; gap: 8px; justify-items: start; }
+.pattern-grid { display: grid; grid-template-columns: repeat(3, 56px); gap: 16px; }
+.dot { width: 56px; height: 56px; border-radius: 50%; background: #8883; color: #fff; font-weight: 700; padding: 0; }
+.dot.on { background: var(--accent); }
+.checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 12px; }
+.photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; }
+.photo { display: grid; gap: 4px; justify-items: center; }
+.item-row select { padding: 6px; }

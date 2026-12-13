@@ -300,30 +300,219 @@ pub async fn list_service_orders(
     json(req(Method::GET, "/rest/v1/service_orders", Some(&token))?.query(&q)).await
 }
 
-/// OS completa com itens e histórico, numa consulta só.
-#[server]
-pub async fn get_service_order(id: String) -> Result<OsDetail, ServerFnError> {
-    if !is_uuid(&id) {
+#[cfg(feature = "server")]
+const DETAIL_SELECT: &str = "id,os_number,status,approved_by_client,created_at,\
+    client_name,client_phone,client_document,client_address,device_model,device_imei,device_color,\
+    serial_number,accessories,defect_reported,technical_report,unlock_type,unlock_pattern,checklist,\
+    warranty,technician,estimated_time,public_notes,photos,total_price,\
+    items:service_order_items(name,quantity,unit_price,product_id,cost,labor,margin,on_order,procurement_status),\
+    history:service_order_history(status,description,created_at)";
+
+#[cfg(feature = "server")]
+async fn fetch_detail(token: &str, id: &str) -> Result<OsDetail, ServerFnError> {
+    if !is_uuid(id) {
         return Err(fail("OS não encontrada."));
     }
-    let token = access_token().await?;
-    let res = req(Method::GET, "/rest/v1/service_orders", Some(&token))?
-        .query(&[
-            (
-                "select",
-                "id,os_number,status,client_name,client_phone,device_model,device_imei,device_color,\
-                 defect_reported,technical_report,accessories,total_price,created_at,\
-                 items:service_order_items(name,quantity,unit_price),\
-                 history:service_order_history(status,description,created_at)",
-            ),
-            ("id", &format!("eq.{id}")),
-            ("history.order", "created_at.desc"),
-        ])
+    let res = req(Method::GET, "/rest/v1/service_orders", Some(token))?
+        .query(&[("select", DETAIL_SELECT), ("id", &format!("eq.{id}")), ("history.order", "created_at.desc")])
         .header("Accept", "application/vnd.pgrst.object+json");
     json(res).await.map_err(|e| {
         // 406 = nenhuma linha (inexistente ou de outra loja, via RLS)
         if e.to_string().contains("Não foi possível") { fail("OS não encontrada.") } else { e }
     })
+}
+
+/// OS completa com itens e histórico, numa consulta só.
+#[server]
+pub async fn get_service_order(id: String) -> Result<OsDetail, ServerFnError> {
+    let token = access_token().await?;
+    fetch_detail(&token, &id).await
+}
+
+/// Salva a edição da OS. Regras do form TS:
+/// - itens definem o total; em Concluído/Entregue ficam como recebidos;
+/// - OS já aprovada com preço/itens alterados volta para "Orçado" e perde a aprovação;
+/// - observação pública nova gera "Nova Nota" no histórico;
+/// - lançamentos já pagos têm o lucro recalculado.
+#[server]
+pub async fn update_service_order(id: String, mut fields: OsFields) -> Result<(), ServerFnError> {
+    fields.validate().map_err(fail)?;
+    let token = access_token().await?;
+    let old = fetch_detail(&token, &id).await?;
+    let tenant = tenant_id(&token).await?;
+
+    // Fotos: por enquanto só remoção (upload ainda não portado), então só aceita as que já existem.
+    let old_photos = old.fields.photos.clone().unwrap_or_default();
+    if fields.photos.as_ref().is_some_and(|p| p.iter().any(|u| !old_photos.contains(u))) {
+        return Err(fail("Foto inválida."));
+    }
+
+    let done = matches!(old.status.as_str(), "Concluído" | "Entregue");
+    if done {
+        for i in &mut fields.items {
+            i.on_order = Some(false);
+            i.procurement_status = Some("Recebido".into());
+        }
+    }
+    let total = round2(fields.computed_total());
+    let items_changed = fields.items != old.fields.items;
+    let price_changed = (total - old.fields.total_price).abs() >= 0.005;
+    let requote = old.approved_by_client == Some(true) && (items_changed || price_changed);
+
+    let text = |v: &Option<String>| v.as_deref().and_then(none_if_empty).map(str::to_string);
+    let unlock_type = fields.unlock_type.clone().unwrap_or_else(|| "none".into());
+    let mut updates = json!({
+        "client_name": fields.client_name.trim(),
+        "client_phone": text(&fields.client_phone),
+        "client_document": text(&fields.client_document),
+        "client_address": text(&fields.client_address),
+        "device_model": fields.device_model.trim(),
+        "device_imei": text(&fields.device_imei),
+        "device_color": text(&fields.device_color),
+        "serial_number": text(&fields.serial_number),
+        "accessories": text(&fields.accessories),
+        "defect_reported": text(&fields.defect_reported),
+        "technical_report": text(&fields.technical_report),
+        "unlock_pattern": if unlock_type == "none" { None } else { text(&fields.unlock_pattern) },
+        "unlock_type": unlock_type,
+        "checklist": fields.checklist.clone().unwrap_or_default(),
+        "warranty": text(&fields.warranty),
+        "technician": text(&fields.technician),
+        "estimated_time": text(&fields.estimated_time),
+        "public_notes": text(&fields.public_notes),
+        "photos": fields.photos.clone().unwrap_or(old_photos),
+        "total_parts": round2(items_total(&fields.items)),
+        "total_price": total,
+    });
+    if requote {
+        updates["approved_by_client"] = json!(false);
+    }
+    let requote_desc = format!(
+        "O orçamento foi alterado de {} para {}. O status retornou para 'Orçado' para nova aprovação do cliente.",
+        brl(old.fields.total_price),
+        brl(total)
+    );
+    let os_row = OsRow::load(&token, &id).await?;
+
+    if requote && old.status != "Orçado" {
+        // Tudo numa transação: campos, itens, status e histórico
+        send(req(Method::POST, "/rest/v1/rpc/apply_os_status_transition", Some(&token))?.json(&json!({
+            "p_os_id": id,
+            "p_new_status": "Orçado",
+            "p_updates": updates,
+            "p_items": if items_changed { Some(&fields.items) } else { None },
+            "p_history_status": "Orçamento Alterado (Re-Orçado)",
+            "p_history_description": requote_desc,
+            "p_history_type": "status",
+        })))
+        .await?;
+        let _ = send(req(Method::POST, "/rest/v1/rpc/resolve_reminders_for_os", Some(&token))?
+            .json(&json!({ "p_os_id": id, "p_new_status": "Orçado" })))
+        .await;
+    } else {
+        if items_changed {
+            replace_items(&token, &tenant, &id, &fields.items).await?;
+        }
+        send(req(Method::PATCH, "/rest/v1/service_orders", Some(&token))?
+            .query(&[("id", format!("eq.{id}"))])
+            .json(&updates)) // updated_at: trigger update_service_orders_updated_at
+        .await?;
+        if requote {
+            add_history(&token, &tenant, &id, "Orçamento Alterado (Re-Orçado)", "status", &requote_desc).await;
+        }
+    }
+
+    if requote {
+        let _ = send(req(Method::POST, "/rest/v1/activities", Some(&token))?.json(&json!({
+            "user_id": tenant, "type": "OS_STATUS", "title": "OS Alterada e Re-Orçada",
+            "description": format!("OS #{} alterada pelo técnico. Preço anterior: {} -> Novo: {}. Nova aprovação pendente.",
+                os_row.short(), brl(old.fields.total_price), brl(total)),
+            "metadata": { "osId": id, "oldPrice": old.fields.total_price, "newPrice": total },
+        })))
+        .await;
+    }
+    let new_notes = text(&fields.public_notes);
+    if new_notes.is_some() && new_notes != text(&old.fields.public_notes) {
+        add_history(&token, &tenant, &id, "Nova Nota", "note", "Técnico adicionou observações públicas.").await;
+    }
+    if items_changed || price_changed {
+        // Custo com os itens novos (lidos de novo para pegar o preço de custo dos produtos)
+        let cost = OsRow::load(&token, &id).await.map(|o| o.items_cost()).unwrap_or(0.0);
+        resync_paid_profits(&token, os_row.short(), cost).await;
+    }
+    Ok(())
+}
+
+/// Troca os itens sem risco de perder dados: insere os novos e só depois apaga os antigos.
+#[cfg(feature = "server")]
+async fn replace_items(token: &str, tenant: &str, os_id: &str, items: &[OsItem]) -> Result<(), ServerFnError> {
+    #[derive(serde::Deserialize)]
+    struct Id {
+        id: String,
+    }
+    let old: Vec<Id> = json(req(Method::GET, "/rest/v1/service_order_items", Some(token))?
+        .query(&[("select", "id".to_string()), ("os_id", format!("eq.{os_id}"))]))
+    .await?;
+    if !items.is_empty() {
+        let rows: Vec<_> = items
+            .iter()
+            .map(|i| {
+                json!({
+                    "os_id": os_id, "user_id": tenant, "name": i.name.trim(), "quantity": i.quantity,
+                    "unit_price": i.unit_price, "product_id": i.product_id,
+                    "cost": i.cost.unwrap_or(0.0), "labor": i.labor.unwrap_or(0.0), "margin": i.margin.unwrap_or(0.0),
+                    "on_order": i.on_order.unwrap_or(false), "procurement_status": i.procurement_status,
+                })
+            })
+            .collect();
+        send(req(Method::POST, "/rest/v1/service_order_items", Some(token))?.json(&rows)).await?;
+    }
+    if !old.is_empty() {
+        let ids: Vec<&str> = old.iter().map(|i| i.id.as_str()).collect();
+        send(req(Method::DELETE, "/rest/v1/service_order_items", Some(token))?
+            .query(&[("id", format!("in.({})", ids.join(",")))]))
+        .await?;
+    }
+    Ok(())
+}
+
+/// Entrada no histórico; falha não desfaz o que já foi salvo (igual ao TS).
+#[cfg(feature = "server")]
+async fn add_history(token: &str, tenant: &str, os_id: &str, status: &str, kind: &str, description: &str) {
+    if let Ok(rb) = req(Method::POST, "/rest/v1/service_order_history", Some(token)) {
+        let _ = send(rb.json(&json!({
+            "os_id": os_id, "user_id": tenant, "status": status, "type": kind, "description": description,
+        })))
+        .await;
+    }
+}
+
+/// Recalcula o lucro dos lançamentos de venda já pagos desta OS ("OS #xxxx").
+#[cfg(feature = "server")]
+async fn resync_paid_profits(token: &str, short: &str, items_cost: f64) {
+    #[derive(serde::Deserialize)]
+    struct Tx {
+        id: String,
+        amount: f64,
+        fee_amount: Option<f64>,
+    }
+    let Ok(rb) = req(Method::GET, "/rest/v1/transactions", Some(token)) else { return };
+    let Ok(txs) = json::<Vec<Tx>>(rb.query(&[
+        ("select", "id,amount,fee_amount".to_string()),
+        ("type", "eq.income".into()),
+        ("kind", "eq.sale".into()),
+        ("description", format!("like.*OS #{short}*")),
+    ]))
+    .await
+    else {
+        return;
+    };
+    let paid: Vec<(f64, f64)> = txs.iter().map(|t| (t.amount, t.fee_amount.unwrap_or(0.0))).collect();
+    for (t, profit) in txs.iter().zip(resync_profits(&paid, items_cost)) {
+        if let Ok(rb) = req(Method::PATCH, "/rest/v1/transactions", Some(token)) {
+            let _ = send(rb.query(&[("id", format!("eq.{}", t.id))]).json(&json!({ "net_profit": profit }))).await;
+        }
+    }
 }
 
 /// Cria a OS (status Pendente), seus itens e a entrada "OS Criada" no histórico.

@@ -2,11 +2,12 @@ mod api;
 mod cash;
 mod models;
 mod os;
+#[cfg_attr(not(feature = "server"), allow(dead_code))] // parte das regras só roda no servidor
 mod pay;
 
 use dioxus::prelude::*;
 use cash::Cash;
-use os::{OsDetail, OsList, OsNew};
+use os::{OsDetail, OsEdit, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
 
@@ -21,6 +22,8 @@ pub enum Route {
     OsNew {},
     #[route("/os/:id")]
     OsDetail { id: String },
+    #[route("/os/:id/editar")]
+    OsEdit { id: String },
     #[route("/caixa")]
     Cash {},
 }

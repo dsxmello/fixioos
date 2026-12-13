@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Status da OS, com os mesmos textos gravados no banco (enum OSStatus do app TS).
 pub const STATUSES: [&str; 8] = [
@@ -27,12 +28,37 @@ pub struct OsSummary {
     pub created_at: String,
 }
 
+/// Item da OS. Os campos opcionais vêm do banco e voltam intactos ao salvar.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OsItem {
     pub name: String,
     pub quantity: i32,
     pub unit_price: f64,
+    #[serde(default)]
+    pub product_id: Option<String>,
+    #[serde(default)]
+    pub cost: Option<f64>,
+    #[serde(default)]
+    pub labor: Option<f64>,
+    #[serde(default)]
+    pub margin: Option<f64>,
+    #[serde(default)]
+    pub on_order: Option<bool>,
+    #[serde(default)]
+    pub procurement_status: Option<String>,
 }
+
+pub const PROCUREMENT: [&str; 3] = ["Aguardando Compra", "Comprado", "Recebido"];
+
+/// Itens do checklist de entrada (chave no banco, rótulo).
+pub const CHECKLIST: [(&str, &str); 6] = [
+    ("display", "Tela / Display"),
+    ("battery", "Bateria"),
+    ("buttons", "Botões"),
+    ("audio", "Áudio / Microfone"),
+    ("camera", "Câmeras"),
+    ("charging", "Conector de carga"),
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OsHistory {
@@ -41,26 +67,114 @@ pub struct OsHistory {
     pub created_at: String,
 }
 
-/// OS completa (tela de detalhe).
+/// Campos editáveis da OS (whitelist da RPC apply_os_status_transition).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OsFields {
+    pub client_name: String,
+    pub client_phone: Option<String>,
+    pub client_document: Option<String>,
+    pub client_address: Option<String>,
+    pub device_model: String,
+    pub device_imei: Option<String>,
+    pub device_color: Option<String>,
+    pub serial_number: Option<String>,
+    pub accessories: Option<String>,
+    pub defect_reported: Option<String>,
+    pub technical_report: Option<String>,
+    pub unlock_type: Option<String>,
+    pub unlock_pattern: Option<String>,
+    #[serde(default)]
+    pub checklist: Option<BTreeMap<String, Option<bool>>>,
+    pub warranty: Option<String>,
+    pub technician: Option<String>,
+    pub estimated_time: Option<String>,
+    pub public_notes: Option<String>,
+    #[serde(default)]
+    pub photos: Option<Vec<String>>,
+    pub total_price: f64,
+    #[serde(default)]
+    pub items: Vec<OsItem>,
+}
+
+/// OS completa (tela de detalhe e edição).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OsDetail {
     pub id: String,
     pub os_number: Option<i64>,
     pub status: String,
-    pub client_name: String,
-    pub client_phone: Option<String>,
-    pub device_model: String,
-    pub device_imei: Option<String>,
-    pub device_color: Option<String>,
-    pub defect_reported: Option<String>,
-    pub technical_report: Option<String>,
-    pub accessories: Option<String>,
-    pub total_price: f64,
+    pub approved_by_client: Option<bool>,
     pub created_at: String,
-    #[serde(default)]
-    pub items: Vec<OsItem>,
+    #[serde(flatten)]
+    pub fields: OsFields,
     #[serde(default)]
     pub history: Vec<OsHistory>,
+}
+
+pub fn items_total(items: &[OsItem]) -> f64 {
+    items.iter().map(|i| i.unit_price * i.quantity as f64).sum()
+}
+
+impl OsFields {
+    /// Com itens o total é a soma deles; sem itens vale o valor digitado (regra do form TS).
+    pub fn computed_total(&self) -> f64 {
+        if self.items.is_empty() { self.total_price } else { items_total(&self.items) }
+    }
+
+    /// Validação no servidor (fronteira de confiança).
+    pub fn validate(&self) -> Result<(), String> {
+        let o = |v: &Option<String>| v.as_deref().unwrap_or("").to_string();
+        req_text(&self.client_name, "o nome do cliente", 200)?;
+        req_text(&self.device_model, "o modelo do aparelho", 200)?;
+        for (v, campo, max) in [
+            (o(&self.client_phone), "Telefone", 40),
+            (o(&self.client_document), "Documento", 30),
+            (o(&self.client_address), "Endereço", 300),
+            (o(&self.device_imei), "IMEI", 40),
+            (o(&self.device_color), "Cor", 60),
+            (o(&self.serial_number), "Nº de série", 60),
+            (o(&self.accessories), "Acessórios", 500),
+            (o(&self.defect_reported), "Defeito", 2000),
+            (o(&self.technical_report), "Laudo", 5000),
+            (o(&self.warranty), "Garantia", 200),
+            (o(&self.technician), "Técnico", 100),
+            (o(&self.estimated_time), "Prazo", 100),
+            (o(&self.public_notes), "Observações", 2000),
+        ] {
+            opt_text(&v, campo, max)?;
+        }
+        let pattern = o(&self.unlock_pattern);
+        match self.unlock_type.as_deref().unwrap_or("none") {
+            "none" => {}
+            "pin" => opt_text(&pattern, "Senha", 30)?,
+            "pattern" if valid_pattern(&pattern) => {}
+            "pattern" => return Err("Padrão de desbloqueio inválido.".into()),
+            _ => return Err("Tipo de senha inválido.".into()),
+        }
+        if let Some(c) = &self.checklist {
+            if c.len() > 20 || c.keys().any(|k| k.len() > 40) {
+                return Err("Checklist inválido.".into());
+            }
+        }
+        if self.photos.as_ref().is_some_and(|p| p.len() > 20) {
+            return Err("Fotos demais.".into());
+        }
+        validate_items(&self.items)?;
+        if !money_ok(self.total_price) {
+            return Err("Valor inválido.".into());
+        }
+        Ok(())
+    }
+}
+
+/// "0,4,8": pontos 0..8 da grade 3x3, sem repetir.
+pub fn valid_pattern(p: &str) -> bool {
+    if p.is_empty() {
+        return true;
+    }
+    let pts: Vec<_> = p.split(',').map(|x| x.parse::<u8>()).collect();
+    pts.len() <= 9
+        && pts.iter().all(|x| matches!(x, Ok(0..=8)))
+        && pts.iter().enumerate().all(|(i, x)| !pts[..i].contains(x))
 }
 
 /// Dados do formulário de nova OS.
@@ -80,7 +194,7 @@ pub struct NewOs {
 
 impl NewOs {
     pub fn items_total(&self) -> f64 {
-        self.items.iter().map(|i| i.unit_price * i.quantity as f64).sum()
+        items_total(&self.items)
     }
 
     pub fn total_price(&self) -> f64 {
@@ -89,43 +203,53 @@ impl NewOs {
 
     /// Validação no servidor (fronteira de confiança): nunca confiar no cliente.
     pub fn validate(&self) -> Result<(), String> {
-        let req = |v: &str, campo: &str, max: usize| {
-            let v = v.trim();
-            if v.is_empty() {
-                Err(format!("Preencha {campo}."))
-            } else if v.chars().count() > max {
-                Err(format!("{campo} muito longo."))
-            } else {
-                Ok(())
-            }
-        };
-        let opt = |v: &str, campo: &str, max: usize| {
-            if v.chars().count() > max { Err(format!("{campo} muito longo.")) } else { Ok(()) }
-        };
-        req(&self.client_name, "o nome do cliente", 200)?;
-        req(&self.device_model, "o modelo do aparelho", 200)?;
-        req(&self.defect_reported, "o defeito relatado", 2000)?;
-        opt(&self.client_phone, "Telefone", 40)?;
-        opt(&self.device_imei, "IMEI", 40)?;
-        opt(&self.device_color, "Cor", 60)?;
-        opt(&self.accessories, "Acessórios", 500)?;
-        if self.items.len() > 100 {
-            return Err("Itens demais.".into());
-        }
-        for i in &self.items {
-            req(&i.name, "o nome do item", 200)?;
-            if !(1..=10_000).contains(&i.quantity) {
-                return Err("Quantidade inválida.".into());
-            }
-            if !money_ok(i.unit_price) {
-                return Err("Preço inválido.".into());
-            }
-        }
+        req_text(&self.client_name, "o nome do cliente", 200)?;
+        req_text(&self.device_model, "o modelo do aparelho", 200)?;
+        req_text(&self.defect_reported, "o defeito relatado", 2000)?;
+        opt_text(&self.client_phone, "Telefone", 40)?;
+        opt_text(&self.device_imei, "IMEI", 40)?;
+        opt_text(&self.device_color, "Cor", 60)?;
+        opt_text(&self.accessories, "Acessórios", 500)?;
+        validate_items(&self.items)?;
         if !money_ok(self.manual_price) {
             return Err("Valor inválido.".into());
         }
         Ok(())
     }
+}
+
+fn req_text(v: &str, campo: &str, max: usize) -> Result<(), String> {
+    if v.trim().is_empty() {
+        return Err(format!("Preencha {campo}."));
+    }
+    opt_text(v, campo, max)
+}
+
+fn opt_text(v: &str, campo: &str, max: usize) -> Result<(), String> {
+    if v.trim().chars().count() > max { Err(format!("{campo} muito longo.")) } else { Ok(()) }
+}
+
+fn validate_items(items: &[OsItem]) -> Result<(), String> {
+    if items.len() > 100 {
+        return Err("Itens demais.".into());
+    }
+    for i in items {
+        req_text(&i.name, "o nome do item", 200)?;
+        if !(1..=10_000).contains(&i.quantity) {
+            return Err("Quantidade inválida.".into());
+        }
+        let extras = [i.cost, i.labor, i.margin].into_iter().flatten();
+        if !money_ok(i.unit_price) || extras.into_iter().any(|v| !money_ok(v)) {
+            return Err("Preço inválido.".into());
+        }
+        if i.procurement_status.as_deref().is_some_and(|p| !PROCUREMENT.contains(&p)) {
+            return Err("Situação de compra inválida.".into());
+        }
+        if i.product_id.as_deref().is_some_and(|p| p.len() != 36 || !p.chars().all(|c| c.is_ascii_hexdigit() || c == '-')) {
+            return Err("Produto inválido.".into());
+        }
+    }
+    Ok(())
 }
 
 fn money_ok(v: f64) -> bool {
@@ -184,12 +308,31 @@ mod tests {
         };
         assert!(os.validate().is_ok());
         assert_eq!(os.total_price(), 50.0);
-        os.items.push(OsItem { name: "Tela".into(), quantity: 2, unit_price: 100.0 });
+        os.items.push(OsItem { name: "Tela".into(), quantity: 2, unit_price: 100.0, ..Default::default() });
         assert_eq!(os.total_price(), 200.0);
         os.items[0].unit_price = f64::NAN;
         assert!(os.validate().is_err());
         os.items[0].unit_price = 1.0;
         os.client_name = "  ".into();
         assert!(os.validate().is_err());
+    }
+
+    #[test]
+    fn padrao_e_edicao() {
+        assert!(valid_pattern("0,4,8"));
+        assert!(valid_pattern(""));
+        assert!(!valid_pattern("0,0"));
+        assert!(!valid_pattern("9"));
+        let mut f = OsFields { client_name: "Ana".into(), device_model: "iPhone".into(), ..Default::default() };
+        assert!(f.validate().is_ok());
+        f.unlock_type = Some("pattern".into());
+        f.unlock_pattern = Some("1,2,x".into());
+        assert!(f.validate().is_err());
+        f.unlock_pattern = Some("1,2,3".into());
+        f.items.push(OsItem { name: "Bateria".into(), quantity: 1, unit_price: 80.0, procurement_status: Some("Outro".into()), ..Default::default() });
+        assert!(f.validate().is_err());
+        f.items[0].procurement_status = Some("Comprado".into());
+        assert!(f.validate().is_ok());
+        assert_eq!(f.computed_total(), 80.0);
     }
 }

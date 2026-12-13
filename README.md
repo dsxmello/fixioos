@@ -31,6 +31,7 @@ Desktop apontando para um servidor publicado: `FIXIOOS_SERVER_URL=https://seu-se
 - [x] Ordens de serviço: lista (busca, filtro, paginação), nova OS com itens, detalhe, histórico e troca de status
 - [x] Caixa: abrir (com ajuste de abertura), lançamentos, esperado por forma e fechamento com conferência (RPC `close_cash_flow`)
 - [x] Entrega da OS: várias formas de pagamento, taxa da maquininha repassada ou não, parcelas, cashback (resgate e acúmulo) e fiado; valores recalculados no servidor
-- [ ] OS: edição, fotos, checklist, senha de desbloqueio, impressão, link público, baixa de estoque
+- [x] OS: edição completa (cliente, aparelho, senha PIN/padrão, checklist, laudo, itens com situação de compra, técnico, prazo, garantia, observações, remover fotos), re-orçamento automático e lucro dos lançamentos recalculado
+- [ ] OS: upload de fotos, impressão, link público de acompanhamento
 - [ ] Caixa: sangria/suprimento, resumo de fechamento
 - [ ] Demais módulos (PDV, financeiro, contratos, estoque, loja, cobrança, push, IA)

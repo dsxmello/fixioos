@@ -128,6 +128,16 @@ pub fn split_profit(total_profit: f64, total: f64, resolved: &[Resolved]) -> Vec
         .collect()
 }
 
+/// Lucro de cada lançamento já pago quando a OS é editada: (recebido líquido − custo das peças)
+/// dividido pelo valor de cada lançamento. Dá o mesmo total que `split_profit` na entrega.
+/// Entrada: (valor, taxa da maquininha) de cada lançamento.
+pub fn resync_profits(paid: &[(f64, f64)], items_cost: f64) -> Vec<f64> {
+    let gross: f64 = paid.iter().map(|(a, _)| a).sum();
+    let net: f64 = paid.iter().map(|(a, f)| a - f).sum();
+    let profit = (net - items_cost).max(0.0);
+    paid.iter().map(|(a, _)| if gross > 0.0 { round2(profit * a / gross) } else { 0.0 }).collect()
+}
+
 pub fn earned_cashback(amount: f64, percent: f64) -> f64 {
     if amount > 0.0 { round2(amount * percent / 100.0) } else { 0.0 }
 }
@@ -223,6 +233,15 @@ mod tests {
             transactions: vec![tx("income", 100.0, "cash"), tx("expense", 30.0, "cash"), tx("income", 20.0, "credit")],
         };
         assert_eq!(expected(&flow), [120.0, 0.0, 0.0, 20.0]);
+    }
+
+    #[test]
+    fn lucro_reprocessado() {
+        // 105 no crédito (taxa 5,25) + 100 no pix, peças 120: líquido 199,75 − 120 = 79,75
+        let p = resync_profits(&[(105.0, 5.25), (100.0, 0.0)], 120.0);
+        assert_eq!(p, vec![40.85, 38.9]);
+        assert_eq!(resync_profits(&[(50.0, 0.0)], 80.0), vec![0.0]);
+        assert!(resync_profits(&[], 10.0).is_empty());
     }
 
     #[test]
