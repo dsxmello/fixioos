@@ -539,6 +539,14 @@ pub async fn update_service_order(id: String, mut fields: OsFields) -> Result<()
         if requote {
             add_history(&token, &tenant, &id, "Orçamento Alterado (Re-Orçado)", "status", &requote_desc).await;
         }
+        // Peça nova a encomendar: a OS passa a aguardar a peça (regra do TS; orçamento em aprovação fica como está)
+        let on_order = |items: &[OsItem]| items.iter().filter(|i| i.on_order == Some(true)).count();
+        if !requote && on_order(&fields.items) > on_order(&old.fields.items)
+            && !matches!(old.status.as_str(), "Concluído" | "Entregue" | "Pago" | "Reprovado" | "Orçado" | "Aguardando Peça")
+        {
+            let row = OsRow::load(&token, &id).await?;
+            transition(&token, &row, "Aguardando Peça", json!({})).await?;
+        }
     }
 
     if requote {
@@ -658,7 +666,7 @@ pub async fn create_service_order(os: NewOs) -> Result<String, ServerFnError> {
                 "device_color": none_if_empty(&os.device_color),
                 "defect_reported": os.defect_reported.trim(),
                 "accessories": none_if_empty(&os.accessories),
-                "status": if os.as_quote { "Orçado" } else { "Pendente" },
+                "status": if os.as_quote { "Orçado" } else if os.items.iter().any(|i| i.on_order == Some(true)) { "Aguardando Peça" } else { "Pendente" },
                 "unlock_type": "none",
                 "checklist": {},
                 "total_parts": os.items_total(),

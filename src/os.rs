@@ -223,6 +223,7 @@ pub fn OsNew() -> Element {
 #[component]
 fn ItemsEditor(items: Vec<OsItem>, on_change: EventHandler<Vec<OsItem>>) -> Element {
     let mut draft = use_signal(|| OsItem { quantity: 1, ..Default::default() });
+    let stock = use_resource(crate::inventory::list_products);
     let list = items.clone();
     let add = move |_| {
         let mut it = draft();
@@ -231,8 +232,22 @@ fn ItemsEditor(items: Vec<OsItem>, on_change: EventHandler<Vec<OsItem>>) -> Elem
         }
         // Item digitado = peça a encomendar (regra do TS): o valor é o custo e vai para Encomendas;
         // o preço do cliente fica no valor do serviço.
-        it.on_order = Some(true);
-        it.procurement_status = Some(PROCUREMENT[0].into());
+        let typed = it.cost.unwrap_or(0.0);
+        let found = match &*stock.read() {
+            Some(Ok(ps)) => ps.iter().find(|p| p.name.trim().eq_ignore_ascii_case(it.name.trim())).cloned(),
+            _ => None,
+        };
+        let on_order = match found {
+            Some(p) => {
+                // Produto do estoque: usa o custo cadastrado se nada foi digitado; encomenda só sem saldo
+                it.product_id = Some(p.id.clone());
+                if typed <= 0.0 { it.cost = p.price_cost; }
+                p.stock_quantity.unwrap_or(0) <= 0
+            }
+            None => true,
+        };
+        it.on_order = Some(on_order);
+        it.procurement_status = on_order.then(|| PROCUREMENT[0].into());
         let mut next = list.clone();
         next.push(it);
         on_change.call(next);
