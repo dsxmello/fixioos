@@ -60,7 +60,7 @@ const ICON_512: Asset = asset!("/assets/icons/pwa-512x512.png");
 #[cfg(feature = "server")]
 /// Rotas da versão TypeScript -> rotas atuais.
 #[cfg(feature = "server")]
-const LEGACY_PATHS: [(&str, &str); 17] = [
+const LEGACY_PATHS: [(&str, &str); 19] = [
     ("/dashboard", "/painel"),
     ("/calendar", "/agenda"),
     ("/catalog", "/servicos"),
@@ -72,6 +72,8 @@ const LEGACY_PATHS: [(&str, &str); 17] = [
     ("/financial", "/financeiro"),
     ("/financial/{tab}", "/financeiro"),
     ("/settings", "/configuracoes"),
+    ("/settings/loja-online", "/loja-online"),
+    ("/settings/{tab}", "/configuracoes"),
     ("/suppliers", "/fornecedores"),
     ("/activities", "/avisos"),
     ("/os/new", "/os/nova"),
