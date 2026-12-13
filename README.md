@@ -1,0 +1,31 @@
+# fixioOS (Rust)
+
+Reescrita do fixioOS em Rust com [Dioxus](https://dioxuslabs.com): um código só para **web**, **desktop (Windows/Linux)** e **servidor**.
+O banco continua sendo o Postgres do Supabase; o acesso usa o token do usuário, então as políticas RLS seguem valendo.
+
+## Privacidade e segurança
+- Nenhuma chave ou URL no código: o servidor lê `SUPABASE_URL` e `SUPABASE_ANON_KEY` do ambiente (veja `.env.example`).
+- O cliente (navegador/desktop) nunca recebe as chaves do Supabase, só o token da sessão, que fica apenas em memória.
+- Erros de login são genéricos (não revelam se o e-mail existe).
+
+## Preparar o ambiente
+```sh
+# Arch: biblioteca do desktop + alvo WebAssembly
+sudo pacman -S webkit2gtk-4.1 rust-wasm      # ou: rustup target add wasm32-unknown-unknown
+cargo install dioxus-cli                     # comando `dx`
+cp .env.example .env                         # preencha com os dados do seu projeto
+```
+
+## Rodar
+```sh
+set -a; . ./.env; set +a
+dx serve --platform web        # web + servidor em http://localhost:8080
+dx serve --platform desktop    # app desktop
+cargo test --features server   # testes
+```
+Desktop apontando para um servidor publicado: `FIXIOOS_SERVER_URL=https://seu-servidor dx bundle --platform desktop`.
+
+## Status da migração
+- [x] Login (Supabase Auth)
+- [x] Lista de ordens de serviço
+- [ ] Demais módulos (OS completa, PDV, financeiro, contratos, estoque, loja, cobrança, push, IA)
