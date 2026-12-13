@@ -352,7 +352,6 @@ pub struct PartOrder {
     pub is_relevant: Option<bool>,
 }
 
-pub const PART_STATUS: [(&str, &str); 3] = [("requested", "A pedir"), ("ordered", "Pedido"), ("received", "Recebido")];
 
 #[server]
 pub async fn list_part_orders() -> Result<Vec<PartOrder>, ServerFnError> {

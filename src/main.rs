@@ -51,6 +51,27 @@ const CSS: Asset = asset!("/assets/main.css");
 const THEME_CSS: Asset = asset!("/assets/theme.css");
 // Fontes no próprio servidor: sem chamadas ao Google (privacidade e velocidade)
 const FONT_TEXT: Asset = asset!("/assets/fonts/jakarta.woff2");
+const ICON_SVG: Asset = asset!("/assets/icons/favicon.svg");
+const ICON_APPLE: Asset = asset!("/assets/icons/apple-touch-icon.png");
+const ICON_192: Asset = asset!("/assets/icons/pwa-192x192.png");
+const ICON_512: Asset = asset!("/assets/icons/pwa-512x512.png");
+
+/// Manifest do app instalável (mesmo do vite-pwa do TS).
+#[cfg(feature = "server")]
+fn manifest() -> String {
+    serde_json::json!({
+        "id": "/", "name": "fixioOS", "short_name": "fixioOS",
+        "description": "Gerenciador completo em tempo real para assistência técnica de celulares e eletrônicos.",
+        "theme_color": "#F7F4FF", "background_color": "#211D20", "display": "standalone",
+        "start_url": "/painel", "scope": "/", "lang": "pt-BR",
+        "icons": [
+            { "src": ICON_192.to_string(), "sizes": "192x192", "type": "image/png", "purpose": "any" },
+            { "src": ICON_512.to_string(), "sizes": "512x512", "type": "image/png", "purpose": "any" },
+            { "src": ICON_512.to_string(), "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+        ],
+    })
+    .to_string()
+}
 const FONT_ICONS: Asset = asset!("/assets/fonts/symbols.woff2");
 
 #[derive(Routable, Clone, PartialEq)]
@@ -168,7 +189,8 @@ fn main() {
         use dioxus::server::axum::{http::header, routing::get};
         push::srv::start();
         let sw = get(|| async { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "no-cache")], push::SERVICE_WORKER) });
-        Ok::<_, anyhow::Error>(dioxus::server::router(App).route("/sw.js", sw))
+        let mf = get(|| async { ([(header::CONTENT_TYPE, "application/manifest+json")], manifest()) });
+        Ok::<_, anyhow::Error>(dioxus::server::router(App).route("/sw.js", sw).route("/manifest.webmanifest", mf))
     });
     #[cfg(not(feature = "server"))]
     dioxus::launch(App);
@@ -185,6 +207,10 @@ fn App() -> Element {
         document::Stylesheet { href: THEME_CSS }
         document::Stylesheet { href: CSS }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
+        document::Meta { name: "theme-color", content: "#F7F4FF" }
+        document::Link { rel: "manifest", href: "/manifest.webmanifest" }
+        document::Link { rel: "icon", r#type: "image/svg+xml", href: ICON_SVG }
+        document::Link { rel: "apple-touch-icon", href: ICON_APPLE }
         Router::<Route> {}
     }
 }
