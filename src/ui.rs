@@ -83,6 +83,44 @@ fn js_now_secs() -> u64 {
     }
 }
 
+/// Fuso do usuário como "-03:00" (navegador); no desktop/servidor assume horário de Brasília.
+/// shortcut: desktop sem leitura do fuso do sistema; trocar se houver lojas fora de -03:00.
+pub fn tz_offset() -> String {
+    #[cfg(target_arch = "wasm32")]
+    let min = -(js_sys::Date::new_0().get_timezone_offset() as i64);
+    #[cfg(not(target_arch = "wasm32"))]
+    let min = -180i64;
+    format!("{}{:02}:{:02}", if min < 0 { '-' } else { '+' }, min.abs() / 60, min.abs() % 60)
+}
+
+/// "AAAA-MM-DD" -> dias desde 1970-01-01.
+pub fn days_from_civil(date: &str) -> Option<i64> {
+    let mut p = date.splitn(3, '-').map(|x| x.parse::<i64>());
+    let (y, m, d) = (p.next()?.ok()?, p.next()?.ok()?, p.next()?.ok()?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe - 719_468)
+}
+
+pub fn iso_date(days: i64) -> String {
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Intervalo [início do dia `from`, início do dia seguinte a `to`) no fuso dado, para filtros de data.
+pub fn day_range(from: &str, to: &str, tz: &str) -> Option<(String, String)> {
+    let valid_tz = tz.len() == 6 && matches!(&tz[..1], "+" | "-") && tz[1..3].parse::<u8>().is_ok() && &tz[3..4] == ":";
+    let (a, b) = (days_from_civil(from)?, days_from_civil(to)?);
+    (valid_tz && a <= b && b - a <= 3700).then(|| (format!("{}T00:00:00{tz}", iso_date(a)), format!("{}T00:00:00{tz}", iso_date(b + 1))))
+}
+
 /// Dias desde 1970-01-01 -> (ano, mês, dia). Algoritmo de Howard Hinnant.
 pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
@@ -105,6 +143,18 @@ mod tests {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(20_435), (2025, 12, 13));
         assert_eq!(civil_from_days(11_016), (2000, 2, 29));
+    }
+
+    #[test]
+    fn intervalos() {
+        assert_eq!(days_from_civil("2025-12-13"), Some(20_435));
+        assert_eq!(days_from_civil("2025-13-01"), None);
+        assert_eq!(
+            day_range("2025-12-31", "2025-12-31", "-03:00"),
+            Some(("2025-12-31T00:00:00-03:00".into(), "2026-01-01T00:00:00-03:00".into()))
+        );
+        assert_eq!(day_range("2025-12-31", "2025-12-30", "-03:00"), None);
+        assert_eq!(day_range("2025-12-01", "2025-12-02", "x"), None);
     }
 
     #[test]

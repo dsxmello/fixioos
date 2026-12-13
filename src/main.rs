@@ -1,6 +1,8 @@
 mod api;
 mod cash;
 mod contacts;
+mod dashboard;
+mod financial;
 mod inventory;
 mod ui;
 mod models;
@@ -12,6 +14,8 @@ mod pdv;
 use dioxus::prelude::*;
 use cash::Cash;
 use contacts::{Clients, Suppliers};
+use dashboard::Dashboard;
+use financial::Financial;
 use inventory::{Inventory, Services};
 use pdv::Pdv;
 use os::{OsDetail, OsEdit, OsList, OsNew};
@@ -23,6 +27,8 @@ pub enum Route {
     #[route("/")]
     Login {},
     #[layout(Authed)]
+    #[route("/painel")]
+    Dashboard {},
     #[route("/os")]
     OsList {},
     #[route("/os/nova")]
@@ -43,6 +49,8 @@ pub enum Route {
     Services {},
     #[route("/pdv")]
     Pdv {},
+    #[route("/financeiro")]
+    Financial {},
 }
 
 fn main() {
@@ -77,7 +85,7 @@ fn Login() -> Element {
         match api::login(email(), password()).await {
             Ok(()) => {
                 password.set(String::new());
-                nav.push(Route::OsList {});
+                nav.push(Route::Dashboard {});
             }
             Err(err) => error.set(Some(err.to_string())),
         }
@@ -120,9 +128,11 @@ fn Authed() -> Element {
             header { class: "topbar",
                 strong { "fixioOS" }
                 nav {
+                    Link { to: Route::Dashboard {}, "Painel" }
                     Link { to: Route::OsList {}, "OS" }
                     Link { to: Route::Pdv {}, "PDV" }
                     Link { to: Route::Cash {}, "Caixa" }
+                    Link { to: Route::Financial {}, "Financeiro" }
                     Link { to: Route::Clients {}, "Clientes" }
                     Link { to: Route::Inventory {}, "Estoque" }
                 }

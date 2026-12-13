@@ -89,3 +89,13 @@ button.card.plain { width: 100%; text-align: left; font: inherit; color: inherit
 .picker button.link { color: var(--accent); padding: 6px 0; }
 .ok { color: #2e7d32; margin: 0; }
 details summary { cursor: pointer; color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.stat { display: grid; gap: 4px; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.stat strong { font-size: 1.4rem; }
+.row.top { align-items: start; }
+button.plain-left { color: var(--fg); text-align: left; padding: 0; min-height: 0; }
+.notice { border-left: 4px solid #f9a825; margin-bottom: 12px; }
+.plain-link { color: inherit; text-decoration: none; }
+.activity { padding: 8px 0; border-bottom: 1px solid #8882; }
+.activity p { margin: 2px 0; color: var(--muted); }
