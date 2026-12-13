@@ -79,13 +79,17 @@ pub fn apply_theme(color: &str, dark: bool) {
 }
 
 /// Roda antes do app desenhar: evita o clarão do tema errado.
-pub const EARLY_THEME_JS: &str = "(function(){var r=document.documentElement;r.dataset.theme=localStorage.getItem('fx_theme')||'purple';var d=localStorage.getItem('fx_dark');if(d==='true'||(d===null&&matchMedia('(prefers-color-scheme: dark)').matches))r.classList.add('dark');})();";
+pub const EARLY_THEME_JS: &str = "(function(){var r=document.documentElement;r.dataset.theme=localStorage.getItem('fx_theme')||'purple';var d=localStorage.getItem('fx_dark');if(d==='true'||(d===null&&matchMedia('(prefers-color-scheme: dark)').matches))r.classList.add('dark');
+var m=navigator.deviceMemory,c=navigator.hardwareConcurrency||4,mob=/Android|iPhone|iPad|iPod/.test(navigator.userAgent),w;
+if(typeof m==='number')w=m<4||c<4||(mob&&m<=4);else if(/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){var v=navigator.userAgent.match(/OS (\\d+)_/);w=c<=4||(v&&+v[1]<=14);}else w=c<4;
+var n=navigator.connection;w=!!(w||(n&&(n.saveData||['slow-2g','2g','3g'].indexOf(n.effectiveType)>=0)));window.__fxWeak=w;
+var p=localStorage.getItem('fx_perf')||'auto';r.classList.toggle('low-end',p==='on'||(p==='auto'&&w));})();";
 
 /// Ripple do Material: onda a partir do ponto do toque. Um único ouvinte no documento.
 pub const RIPPLE_JS: &str = r#"(function(){if(window.__fxRipple)return;window.__fxRipple=1;
 var sel='button,a.btn,.chip,.nav-item,.quick-btn,.tile-card,.search-btn,[role=tab],.os-tile,.product-card,.board-card';
 document.addEventListener('pointerdown',function(e){
-if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+if(matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('low-end'))return;
 var h=e.target.closest&&e.target.closest(sel);if(!h||h.disabled)return;
 if(getComputedStyle(h).position==='static')h.style.position='relative';
 var r=h.getBoundingClientRect(),s=Math.max(r.width,r.height)*2.2;
@@ -263,6 +267,40 @@ pub fn ThemePicker() -> Element {
                 }
             }
             crate::ui::ErrorMsg { error: msg() }
+        }
+        PerformanceMode {}
+    }
+}
+
+/// Modo desempenho (igual ao TS): menos desfoque e animação em aparelho simples. Salvo só neste aparelho.
+#[component]
+fn PerformanceMode() -> Element {
+    let mut mode = use_signal(|| "auto".to_string());
+    let mut weak = use_signal(|| false);
+    use_future(move || async move {
+        if let Ok(v) = document::eval("return [localStorage.getItem('fx_perf')||'auto', !!window.__fxWeak];").await {
+            mode.set(v[0].as_str().unwrap_or("auto").into());
+            weak.set(v[1].as_bool().unwrap_or(false));
+        }
+    });
+    let mut set = move |m: &'static str| {
+        mode.set(m.into());
+        document::eval(&format!("localStorage.setItem('fx_perf','{m}');document.documentElement.classList.toggle('low-end','{m}'==='on'||('{m}'==='auto'&&!!window.__fxWeak));"));
+    };
+    rsx! {
+        section { class: "card",
+            h2 { "Modo Desempenho" }
+            p { class: "muted small", "Reduz desfoques e animações para deixar o app mais fluido em aparelhos mais simples" }
+            div { class: "chips", role: "radiogroup", aria_label: "Modo desempenho",
+                for (k, l) in [("auto", "Automático"), ("on", "Ativado"), ("off", "Desativado")] {
+                    button { role: "radio", aria_checked: "{mode() == k}", class: if mode() == k { "chip active" } else { "chip" }, onclick: move |_| set(k), "{l}" }
+                }
+            }
+            small { class: "muted",
+                if mode() != "auto" { "Salvo apenas neste aparelho." }
+                else if weak() { "Detectamos um aparelho mais simples: modo desempenho ativo." }
+                else { "Seu aparelho está com os efeitos completos." }
+            }
         }
     }
 }

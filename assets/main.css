@@ -707,3 +707,7 @@ textarea.mono { font-family: ui-monospace, monospace; font-size: .78rem; }
 .import-preview { max-height: 260px; overflow-y: auto; }
 .import-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .import-tools label.btn { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
 .part-box { display: grid; gap: 10px; padding: 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--md-sys-color-surface-container-low); }
+/* --- Modo desempenho (aparelhos simples), igual ao TS --- */
+.low-end * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; will-change: auto !important; transition-duration: .15s !important; }
+.low-end *:not(.skeleton):not(.pulse):not(.scan-line):not(.spinner) { animation-duration: .15s !important; }
+.low-end .ripple-box { display: none; }
