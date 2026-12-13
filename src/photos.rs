@@ -130,7 +130,7 @@ pub fn PhotoUpload(id: String, token: Option<String>, count: usize, on_done: Eve
                     None => add_os_photo(id.clone(), img).await,
                 };
                 if let Err(e) = r {
-                    error.set(Some(e.to_string()));
+                    error.set(Some(crate::ui::clean_err(&e)));
                     break;
                 }
             }
@@ -177,7 +177,7 @@ pub fn QuickUpload(token: String) -> Element {
         main { class: "page narrow public",
             match &*data.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } } },
                 Some(Ok(Some(os))) => rsx! {
                     section { class: "card",

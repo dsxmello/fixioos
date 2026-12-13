@@ -704,7 +704,7 @@ pub fn Contracts() -> Element {
             }
             match &*list.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum contrato ainda." } },
                 Some(Ok(items)) => rsx! {
                     ul { class: "os-list",
@@ -731,7 +731,7 @@ pub fn ContractNew() -> Element {
     rsx! {
         match &*data.read() {
             None => rsx! { p { "Carregando…" } },
-            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(f)) => rsx! { ContractForm { id: None, initial: f.clone() } },
         }
     }
@@ -746,7 +746,7 @@ pub fn ContractEdit(id: String) -> Element {
     rsx! {
         match &*data.read() {
             None => rsx! { p { "Carregando…" } },
-            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(c)) => rsx! { ContractForm { id: Some(c.id.clone()), initial: c.f.clone() } },
         }
     }
@@ -767,7 +767,7 @@ fn ContractForm(id: Option<String>, initial: ContractFields) -> Element {
             }
             match save_contract(id, f(), send_form).await {
                 Ok(id) => { nav.replace(Route::ContractView { id }); }
-                Err(e) => error.set(Some(e.to_string())),
+                Err(e) => error.set(Some(crate::ui::clean_err(&e))),
             }
         });
     });
@@ -853,7 +853,7 @@ pub fn ContractView(id: String) -> Element {
         spawn(async move {
             match contract_stage(id, s.into(), d).await {
                 Ok(()) => { stage_open.set(None); data.restart(); }
-                Err(e) => error.set(Some(e.to_string())),
+                Err(e) => error.set(Some(crate::ui::clean_err(&e))),
             }
         });
     });
@@ -863,7 +863,7 @@ pub fn ContractView(id: String) -> Element {
         main { class: "page narrow",
             match &*data.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(c)) => {
                     let sign_link = format!("{base_url}/contrato/{}", c.public_token);
                     let form_link = format!("{base_url}/formulario/{}", c.public_token);
@@ -935,7 +935,7 @@ pub fn ContractView(id: String) -> Element {
                                 SignaturePad { label: "Salvar assinatura", on_sign: { let id = id.clone(); move |img: String| { let id = id.clone(); spawn(async move {
                                     match sign_contract(id, party.into(), img).await {
                                         Ok(()) => { signing.set(None); data.restart(); }
-                                        Err(e) => error.set(Some(e.to_string())),
+                                        Err(e) => error.set(Some(crate::ui::clean_err(&e))),
                                     }
                                 }); } } }
                             }
@@ -963,7 +963,7 @@ pub fn ContractPublic(token: String) -> Element {
         main { class: "page narrow public",
             match &*data.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } p { "Contrato não encontrado." } } },
                 Some(Ok(Some(c))) if c.status == "awaiting_client_form" => rsx! {
                     section { class: "card", h1 { "Falta preencher seus dados" }
@@ -984,7 +984,7 @@ pub fn ContractPublic(token: String) -> Element {
                                 SignaturePad { label: "Assinar contrato", on_sign: { let token = token.clone(); move |img: String| { let token = token.clone(); spawn(async move {
                                     match sign_by_token(token, img).await {
                                         Ok(()) => data.restart(),
-                                        Err(e) => error.set(Some(e.to_string())),
+                                        Err(e) => error.set(Some(crate::ui::clean_err(&e))),
                                     }
                                 }); } } }
                             }
@@ -1016,7 +1016,7 @@ pub fn ContractClientForm(token: String) -> Element {
             }
             match submit_buyer_form(token.clone(), f()).await {
                 Ok(()) => { nav.replace(Route::ContractPublic { token }); }
-                Err(e) => error.set(Some(e.to_string())),
+                Err(e) => error.set(Some(crate::ui::clean_err(&e))),
             }
         }
     };
@@ -1048,7 +1048,7 @@ pub fn ContractClientForm(token: String) -> Element {
                         button { r#type: "submit", "Enviar e ver o contrato" }
                     }
                 },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 None => rsx! { p { "Carregando…" } },
             }
         }

@@ -70,7 +70,7 @@ pub fn Quotes() -> Element {
         }
         match api::create_service_order(os).await {
             Ok(id) => { nav.push(Route::OsDetail { id }); }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let base_url = match &*base.read() { Some(Ok(b)) => b.clone(), _ => String::new() };
@@ -108,7 +108,7 @@ pub fn Quotes() -> Element {
             }
             match &*list.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum orçamento aqui." } },
                 Some(Ok(items)) => rsx! {
                     ul { class: "os-list",
@@ -152,7 +152,7 @@ pub fn Board() -> Element {
     let move_to = move |(id, to): (String, String)| async move {
         match api::change_status(id, to).await {
             Ok(()) => data.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     rsx! {
@@ -161,7 +161,7 @@ pub fn Board() -> Element {
             ErrorMsg { error: error() }
             match &*data.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(all)) => rsx! {
                     div { class: "board",
                         for col in BOARD {
@@ -266,7 +266,7 @@ pub async fn pay_supplier(ids: Vec<String>, method: String) -> Result<(), Server
     Db::new().await?
         .call("pay_supplier", &serde_json::json!({ "p_order_ids": ids, "p_payment_method": method, "p_note": null }))
         .await
-        .map_err(|e| if e.to_string().contains("CAIXA_FECHADO") { fail("Abra o caixa para registrar o pagamento ao fornecedor.") } else { e })
+        .map_err(|e| if crate::ui::clean_err(&e).contains("CAIXA_FECHADO") { fail("Abra o caixa para registrar o pagamento ao fornecedor.") } else { e })
 }
 
 #[component]
@@ -281,7 +281,7 @@ pub fn Parts() -> Element {
     let update = move |p: PartOrder| async move {
         match update_part(p.id, p.status, p.supplier_id, p.unit_cost).await {
             Ok(()) => list.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let pay = move |_| async move {
@@ -290,7 +290,7 @@ pub fn Parts() -> Element {
                 selected.set(vec![]);
                 list.restart();
             }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let create = move |e: FormEvent| async move {
@@ -301,7 +301,7 @@ pub fn Parts() -> Element {
                 new.set(None);
                 list.restart();
             }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let sups = match &*suppliers.read() { Some(Ok(s)) => s.clone(), _ => vec![] };
@@ -334,7 +334,7 @@ pub fn Parts() -> Element {
             ErrorMsg { error: error() }
             match &*list.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhuma encomenda pendente." } },
                 Some(Ok(items)) => {
                     let total: f64 = items.iter().filter(|p| selected.read().contains(&p.id)).map(|p| p.unit_cost * p.quantity as f64).sum();

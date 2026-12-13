@@ -168,7 +168,7 @@ fn Login() -> Element {
                 password.set(String::new());
                 nav.push(Route::Dashboard {});
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
         busy.set(false);
     };
@@ -177,13 +177,13 @@ fn Login() -> Element {
         match auth::google_url().await {
             // Sai do app para o Google; volta em /auth/callback
             Ok(url) => { let _ = document::eval(&format!("window.location.href = {};", serde_json::to_string(&url).unwrap_or_default())); }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let forgot = move |_| async move {
         match auth::request_reset(email()).await {
             Ok(()) => info.set(Some("Se o e-mail estiver cadastrado, enviamos o link de recuperação.".into())),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
 

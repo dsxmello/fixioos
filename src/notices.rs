@@ -66,7 +66,7 @@ pub fn Notices() -> Element {
     let act = move |(id, a): (String, &'static str)| async move {
         match reminder_action(id, a.into()).await {
             Ok(()) => list.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let create = move |e: FormEvent| async move {
@@ -77,7 +77,7 @@ pub fn Notices() -> Element {
                 new.set(None);
                 list.restart();
             }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     rsx! {
@@ -101,7 +101,7 @@ pub fn Notices() -> Element {
             ErrorMsg { error: error() }
             match &*list.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Tudo em dia. Nenhum aviso pendente." } },
                 Some(Ok(items)) => rsx! {
                     ul { class: "os-list single",
@@ -199,13 +199,13 @@ pub fn Agenda() -> Element {
                 new.set(None);
                 list.restart();
             }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let remove = move |id: String| async move {
         match delete_event(id).await {
             Ok(()) => list.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     rsx! {
@@ -233,7 +233,7 @@ pub fn Agenda() -> Element {
             ErrorMsg { error: error() }
             match &*list.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum compromisso neste mês." } },
                 Some(Ok(items)) => rsx! {
                     ul { class: "tx-list",

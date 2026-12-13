@@ -104,13 +104,13 @@ fn Contacts(kind: &'static str) -> Element {
                 error.set(None);
                 list.restart();
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
         busy.set(false);
     };
     let remove = move |id: String| async move {
         if let Err(err) = delete_contact(id).await {
-            error.set(Some(err.to_string()));
+            error.set(Some(crate::ui::clean_err(&err)));
         } else {
             editing.set(None);
             list.restart();

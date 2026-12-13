@@ -252,7 +252,7 @@ pub fn PushToggle() -> Element {
             let s = |f: &str| v[f].as_str().unwrap_or_default().to_string();
             msg.set(Some(match save_push_subscription(s("endpoint"), s("p256dh"), s("auth")).await {
                 Ok(()) => Ok("Notificações ativadas neste aparelho.".into()),
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(crate::ui::clean_err(&e)),
             }));
         }
     };

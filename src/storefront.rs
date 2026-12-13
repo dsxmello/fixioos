@@ -169,7 +169,7 @@ fn RequestForm(slug: String, source: String, reference: String, device: String, 
         let (slug, source, reference, service) = (slug.clone(), source.clone(), reference.clone(), service.clone());
         async move {
             let r = send_request(slug, name(), phone(), dev(), service, msg(), source, reference).await;
-            state.set(Some(r.map_err(|e| e.to_string())));
+            state.set(Some(r.map_err(|e| crate::ui::clean_err(&e))));
         }
     };
     rsx! {
@@ -184,7 +184,7 @@ fn RequestForm(slug: String, source: String, reference: String, device: String, 
                 }
                 Field { label: "Aparelho", value: dev(), on_input: move |v| dev.set(v) }
                 Area { label: "O que aconteceu?", value: msg(), on_input: move |v| msg.set(v) }
-                if let Some(Err(e)) = state() { p { class: "error", role: "alert", "{e}" } }
+                if let Some(Err(e)) = state() { p { class: "error", role: "alert", "{crate::ui::clean_err(&e)}" } }
                 button { r#type: "submit", "Enviar pedido" }
             }
         }
@@ -218,7 +218,7 @@ pub fn Store(slug: String) -> Element {
         main { class: "page public",
             match &*data.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Loja não encontrada" } } },
                 Some(Ok(Some(p))) => {
                     let mut lines: Vec<String> = p.services.iter().filter_map(|s| s.line_name.clone()).collect();
@@ -288,7 +288,7 @@ pub fn StoreProduct(slug: String, product: String) -> Element {
         main { class: "page narrow public",
             match &*data.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Produto não encontrado" } Link { to: Route::Store { slug: slug.clone() }, "Ver a loja" } } },
                 Some(Ok(Some((s, it)))) => rsx! {
                     Link { to: Route::Store { slug: slug.clone() }, "← {s.name}" }
@@ -565,14 +565,14 @@ fn Requests() -> Element {
         match handle_request(id, a.into()).await {
             Ok(Some(os)) => { nav.push(Route::OsDetail { id: os }); }
             Ok(None) => list.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     rsx! {
         ErrorMsg { error: error() }
         match &*list.read() {
             None => rsx! { p { "Carregando…" } },
-            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum pedido pelo site ainda." } },
             Some(Ok(items)) => rsx! {
                 ul { class: "os-list single",
@@ -607,13 +607,13 @@ fn Items() -> Element {
         let Some(it) = edit() else { return };
         match save_item(it).await {
             Ok(()) => { edit.set(None); list.restart(); }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let remove = move |id: String| async move {
         match delete_item(id).await {
             Ok(()) => list.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     rsx! {
@@ -646,7 +646,7 @@ fn Items() -> Element {
         }
         match &*list.read() {
             None => rsx! { p { "Carregando…" } },
-            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(items)) => rsx! {
                 ul { class: "tx-list",
                     for it in items.iter() {
@@ -670,7 +670,7 @@ fn StoreSettings() -> Element {
     rsx! {
         match &*data.read() {
             None => rsx! { p { "Carregando…" } },
-            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(st)) => rsx! { StoreSettingsForm { initial: st.clone() } },
         }
     }
@@ -683,7 +683,7 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
     let base = use_resource(crate::api::public_url);
     let save = move |e: FormEvent| async move {
         e.prevent_default();
-        msg.set(Some(save_store(st()).await.map_err(|e| e.to_string())));
+        msg.set(Some(save_store(st()).await.map_err(|e| crate::ui::clean_err(&e))));
     };
     macro_rules! t {
         ($label:expr, $field:ident) => {

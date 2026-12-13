@@ -81,7 +81,7 @@ pub fn OsNew() -> Element {
             Ok(id) => {
                 nav.replace(Route::OsDetail { id });
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
         busy.set(false);
     };
@@ -272,7 +272,7 @@ pub fn OsDetail(id: String) -> Element {
             error.set(None);
             match api::change_status(id, to).await {
                 Ok(()) => detail.restart(),
-                Err(err) => error.set(Some(err.to_string())),
+                Err(err) => error.set(Some(crate::ui::clean_err(&err))),
             }
             busy.set(false);
         });
@@ -432,7 +432,7 @@ fn EditForm(os: crate::models::OsDetail) -> Element {
                 Ok(()) => {
                     nav.replace(Route::OsDetail { id });
                 }
-                Err(err) => error.set(Some(err.to_string())),
+                Err(err) => error.set(Some(crate::ui::clean_err(&err))),
             }
             busy.set(false);
         }
@@ -613,7 +613,7 @@ fn Delivery(id: String, on_done: EventHandler<()>) -> Element {
             error.set(None);
             match api::deliver_os(id, use_cashback(), unpaid, lines()).await {
                 Ok(()) => on_done.call(()),
-                Err(err) => error.set(Some(err.to_string())),
+                Err(err) => error.set(Some(crate::ui::clean_err(&err))),
             }
             busy.set(false);
         });

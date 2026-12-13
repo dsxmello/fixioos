@@ -26,7 +26,7 @@ pub fn Cash() -> Element {
                     note.set(String::new());
                     state.restart();
                 }
-                Err(err) => error.set(Some(err.to_string())),
+                Err(err) => error.set(Some(crate::ui::clean_err(&err))),
             }
             busy.set(false);
         });

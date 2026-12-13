@@ -235,7 +235,7 @@ pub fn Pdv() -> Element {
                 client.set(None);
                 use_cashback.set(false);
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
         busy.set(false);
     };

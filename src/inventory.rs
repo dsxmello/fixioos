@@ -88,7 +88,7 @@ pub fn Inventory() -> Element {
                 error.set(None);
                 list.restart();
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
         busy.set(false);
     };
@@ -98,7 +98,7 @@ pub fn Inventory() -> Element {
                 editing.set(None);
                 list.restart();
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
     };
     let q = search().to_lowercase();
@@ -282,7 +282,7 @@ pub fn Services() -> Element {
                 error.set(None);
                 list.restart();
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
         busy.set(false);
     };
@@ -292,7 +292,7 @@ pub fn Services() -> Element {
                 editing.set(None);
                 list.restart();
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
     };
     let q = search().to_lowercase();

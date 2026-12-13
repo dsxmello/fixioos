@@ -203,7 +203,7 @@ pub fn AiFill(on_fill: EventHandler<NewOs>) -> Element {
         error.set(None);
         match parse_os_text(text()).await {
             Ok(os) => on_fill.call(os),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
         busy.set(false);
     };
@@ -231,7 +231,7 @@ pub fn OsTextTool(id: String) -> Element {
         let id = id.clone();
         async move {
             busy.set(true);
-            out.set(Some(os_text(id, kind(), note()).await.map_err(|e| e.to_string())));
+            out.set(Some(os_text(id, kind(), note()).await.map_err(|e| crate::ui::clean_err(&e))));
             busy.set(false);
         }
     };
@@ -251,7 +251,7 @@ pub fn OsTextTool(id: String) -> Element {
             button { disabled: busy(), onclick: run, if busy() { "Escrevendo…" } else { "Gerar" } }
             match out() {
                 Some(Ok(t)) => rsx! { label { "Texto" textarea { rows: 8, value: "{t}" } } },
-                Some(Err(e)) => rsx! { p { class: "error", role: "alert", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", role: "alert", "{crate::ui::clean_err(&e)}" } },
                 None => rsx! {},
             }
         }
@@ -276,7 +276,7 @@ pub fn Assistant() -> Element {
         busy.set(true);
         match chat(msgs()).await {
             Ok(r) => msgs.write().push(ChatMsg { from_user: false, text: r }),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
         busy.set(false);
     };
@@ -284,7 +284,7 @@ pub fn Assistant() -> Element {
         busy.set(true);
         match inventory_advice(String::new()).await {
             Ok(r) => advice.set(Some(r)),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
         busy.set(false);
     };

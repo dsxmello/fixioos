@@ -86,14 +86,14 @@ pub fn AuthCallback() -> Element {
         };
         match adopt_session(a, r).await {
             Ok(()) => { nav.replace(Route::Dashboard {}); }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     });
     rsx! {
         main { class: "login",
             div { class: "card",
                 match error() {
-                    Some(e) => rsx! { p { class: "error", role: "alert", "{e}" } Link { to: Route::Login {}, "Voltar ao login" } },
+                    Some(e) => rsx! { p { class: "error", role: "alert", "{crate::ui::clean_err(&e)}" } Link { to: Route::Login {}, "Voltar ao login" } },
                     None => rsx! { p { "Entrando…" } },
                 }
             }
@@ -109,7 +109,7 @@ pub fn ResetPassword() -> Element {
     let mut error = use_signal(|| None::<String>);
     use_future(move || async move {
         let r = match take_fragment().await {
-            Some((a, r)) => adopt_session(a, r).await.map_err(|e| e.to_string()),
+            Some((a, r)) => adopt_session(a, r).await.map_err(|e| crate::ui::clean_err(&e)),
             // Sem fragmento: talvez já tenha sessão (página recarregada)
             None => match crate::api::session_active().await {
                 Ok(true) => Ok(()),
@@ -122,14 +122,14 @@ pub fn ResetPassword() -> Element {
         e.prevent_default();
         match change_password(pass()).await {
             Ok(()) => { nav.replace(Route::Dashboard {}); }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     rsx! {
         main { class: "login",
             match ready() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { div { class: "card", p { class: "error", "{e}" } Link { to: Route::Login {}, "Voltar ao login" } } },
+                Some(Err(e)) => rsx! { div { class: "card", p { class: "error", "{crate::ui::clean_err(&e)}" } Link { to: Route::Login {}, "Voltar ao login" } } },
                 Some(Ok(())) => rsx! {
                     form { class: "card", onsubmit: submit,
                         h1 { "Nova senha" }

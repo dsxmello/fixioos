@@ -263,7 +263,7 @@ fn Moves() -> Element {
                 desc.set(String::new());
                 Ok("Lançamento registrado no caixa.".into())
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(crate::ui::clean_err(&e)),
         }));
         busy.set(false);
     };
@@ -320,13 +320,13 @@ fn Fixed() -> Element {
                 error.set(None);
                 list.restart();
             }
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
     };
     let toggle = move |(id, m): (String, String)| async move {
         match toggle_fixed_paid(id, m, pay_method()).await {
             Ok(()) => list.restart(),
-            Err(err) => error.set(Some(err.to_string())),
+            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
         }
     };
 

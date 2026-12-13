@@ -299,7 +299,7 @@ fn ProfileTab(account: bool) -> Element {
     rsx! {
         match &*data.read() {
             None => rsx! { p { "Carregando…" } },
-            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(s)) => rsx! { ProfileForm { initial: s.clone(), account } },
         }
     }
@@ -311,7 +311,7 @@ fn ProfileForm(initial: Settings, account: bool) -> Element {
     let mut msg = use_signal(|| None::<Result<String, String>>);
     let save = move |e: FormEvent| async move {
         e.prevent_default();
-        msg.set(Some(save_settings(st()).await.map(|_| "Salvo.".to_string()).map_err(|e| e.to_string())));
+        msg.set(Some(save_settings(st()).await.map(|_| "Salvo.".to_string()).map_err(|e| crate::ui::clean_err(&e))));
     };
     macro_rules! f {
         ($label:expr, $field:ident) => { f!($label, $field, "text") };
@@ -383,7 +383,7 @@ fn TeamTab() -> Element {
                 new.set(None);
                 team.restart();
             }
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let toggle = move |(m, key, value): (Member, String, Option<bool>)| async move {
@@ -394,19 +394,19 @@ fn TeamTab() -> Element {
         };
         match update_member(m.user_id.clone(), m.display_name.clone().unwrap_or_default(), p, active).await {
             Ok(()) => team.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let reset = move |user_id: String| async move {
         match reset_member_password(user_id).await {
             Ok(pass) => ok.set(Some(format!("Nova senha provisória: {pass} — passe ao funcionário e peça para trocar."))),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let switch = move |id: String| async move {
         match switch_store(id).await {
             Ok(()) => team.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
 
@@ -415,7 +415,7 @@ fn TeamTab() -> Element {
         if let Some(m) = ok() { p { class: "ok", role: "status", "{m}" } }
         match &*team.read() {
             None => rsx! { p { "Carregando…" } },
-            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(t)) => {
                 let owner = t.role.as_deref() == Some("owner");
                 rsx! {
@@ -462,7 +462,7 @@ fn TeamTab() -> Element {
                                 strong { "{m.display_name.clone().or(m.email.clone()).unwrap_or_default()}" }
                                 span { class: "badge", if m.role == "owner" { "Dono" } else if m.active { "Ativo" } else { "Desativado" } }
                             }
-                            if let Some(e) = &m.email { p { class: "muted", "{e}" } }
+                            if let Some(e) = &m.email { p { class: "muted", "{crate::ui::clean_err(&e)}" } }
                             if owner && m.role == "member" {
                                 div { class: "checklist",
                                     for (k, l) in PERMISSIONS {

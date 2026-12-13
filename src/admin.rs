@@ -45,7 +45,7 @@ pub fn Admin() -> Element {
             h1 { "Admin da plataforma" }
             match &*data.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok((tenants, errors))) => rsx! {
                     section { class: "card",
                         h2 { "Lojas ({tenants.len()})" }

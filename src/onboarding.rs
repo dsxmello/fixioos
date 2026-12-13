@@ -70,7 +70,7 @@ pub fn Onboarding() -> Element {
     let save = move |skip: bool| async move {
         match finish_setup(skip, name(), slug(), phone(), address()).await {
             Ok(()) => need.restart(),
-            Err(e) => error.set(Some(e.to_string())),
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     rsx! {

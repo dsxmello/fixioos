@@ -202,3 +202,23 @@ pub fn short_dt(ts: &str) -> String {
         _ => ts.to_string(),
     }
 }
+
+/// Mensagem de erro para a tela: tira o envelope técnico do Dioxus
+/// ("error running server function: ... (details: None)").
+pub fn clean_err(e: &impl std::fmt::Display) -> String {
+    let s = e.to_string();
+    let s = s.strip_prefix("error running server function: ").unwrap_or(&s);
+    match s.rfind(" (details:") {
+        Some(i) => s[..i].to_string(),
+        None => s.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod err_tests {
+    #[test]
+    fn limpa() {
+        assert_eq!(super::clean_err(&"error running server function: Servidor sem SUPABASE_URL (details: None)"), "Servidor sem SUPABASE_URL");
+        assert_eq!(super::clean_err(&"Falhou"), "Falhou");
+    }
+}

@@ -153,7 +153,7 @@ pub fn Tracking(token: String) -> Element {
             busy.set(true);
             match answer_quote(token, approved).await {
                 Ok(()) => data.restart(),
-                Err(e) => error.set(Some(e.to_string())),
+                Err(e) => error.set(Some(crate::ui::clean_err(&e))),
             }
             busy.set(false);
         });
@@ -163,7 +163,7 @@ pub fn Tracking(token: String) -> Element {
         main { class: "page narrow public",
             match &*data.read() {
                 None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } p { "Não encontramos esta ordem de serviço." } } },
                 Some(Ok(Some(os))) => rsx! {
                     header { class: "store-head",
@@ -203,7 +203,7 @@ pub fn Tracking(token: String) -> Element {
                                 button { class: "secondary", disabled: busy(), onclick: move |_| answer(false), "Recusar" }
                             }
                         }
-                        if let Some(e) = error() { p { class: "error", role: "alert", "{e}" } }
+                        if let Some(e) = error() { p { class: "error", role: "alert", "{crate::ui::clean_err(&e)}" } }
                     }
                     if !os.photos.is_empty() {
                         section { class: "card",
