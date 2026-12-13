@@ -1,3 +1,4 @@
+mod admin;
 mod api;
 mod auth;
 mod cash;
@@ -16,6 +17,7 @@ mod pay;
 mod pdv;
 mod photos;
 mod public;
+mod push;
 mod settings;
 mod storefront;
 
@@ -31,6 +33,7 @@ use notices::{Agenda, Notices};
 use public::Tracking;
 use photos::QuickUpload;
 use contracts::{ContractClientForm, ContractEdit, ContractNew, ContractPublic, ContractView, Contracts};
+use admin::Admin;
 use auth::{AuthCallback, ResetPassword};
 use settings::SettingsPage;
 use storefront::{OnlineStore, Store, StoreProduct};
@@ -103,6 +106,8 @@ pub enum Route {
     Contracts {},
     #[route("/loja-online")]
     OnlineStore {},
+    #[route("/admin")]
+    Admin {},
     #[route("/contracts/new")]
     ContractNew {},
     #[route("/contracts/:id")]
@@ -117,6 +122,14 @@ fn main() {
     if let Some(url) = option_env!("FIXIOOS_SERVER_URL") {
         dioxus::fullstack::set_server_url(url);
     }
+    #[cfg(feature = "server")]
+    dioxus::serve(|| async move {
+        use dioxus::server::axum::{http::header, routing::get};
+        push::srv::start();
+        let sw = get(|| async { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "no-cache")], push::SERVICE_WORKER) });
+        Ok::<_, anyhow::Error>(dioxus::server::router(App).route("/sw.js", sw))
+    });
+    #[cfg(not(feature = "server"))]
     dioxus::launch(App);
 }
 

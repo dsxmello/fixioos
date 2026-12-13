@@ -109,11 +109,17 @@ pub async fn track_os(token: String) -> Result<Option<PublicOs>, ServerFnError> 
 pub async fn answer_quote(token: String, approved: bool) -> Result<(), ServerFnError> {
     use crate::api::sb::*;
     use reqwest::Method;
-    let (os, _) = fetch_public(&token).await?.ok_or_else(|| fail("Orçamento não encontrado."))?;
+    let (os, raw) = fetch_public(&token).await?.ok_or_else(|| fail("Orçamento não encontrado."))?;
     if !os.can_approve() {
         return Err(fail("Este orçamento já foi respondido."));
     }
     send(req(Method::POST, "/rest/v1/rpc/approve_os", None)?.json(&serde_json::json!({ "p_token": token, "p_approved": approved }))).await?;
+    // Avisa a loja por push (falha no push não desfaz a resposta do cliente)
+    if let (Some(owner), Some(id)) = (raw["user_id"].as_str(), raw["id"].as_str()) {
+        let title = if approved { "Orçamento aprovado!" } else { "Orçamento recusado" };
+        let body = format!("A OS #{} de {} foi {} pelo cliente.", os.os_number.unwrap_or_default(), os.client_first_name, if approved { "APROVADA" } else { "RECUSADA" });
+        let _ = crate::push::srv::send_to_user(owner, title, &body, &format!("/os/{id}")).await;
+    }
     Ok(())
 }
 

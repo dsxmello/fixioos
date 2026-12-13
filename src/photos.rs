@@ -114,7 +114,7 @@ pub fn PhotoUpload(id: String, token: Option<String>, count: usize, on_done: Eve
         async move {
             busy.set(true);
             error.set(None);
-            let mut ev = document::eval(SHRINK_JS);
+            let ev = document::eval(SHRINK_JS);
             let _ = ev.send(left);
             let images: Vec<String> = match ev.await.ok().map(serde_json::from_value) {
                 Some(Ok(v)) => v,

@@ -136,3 +136,6 @@ a.btn { display: inline-block; text-align: center; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 label.upload { cursor: pointer; display: inline-block; margin: 8px 0; }
 label.upload:focus-within { outline: 2px solid var(--accent, #3b82f6); }
+.table-wrap { overflow-x: auto; }
+.table-wrap table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.table-wrap th, .table-wrap td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #8883; }

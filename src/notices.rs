@@ -97,6 +97,7 @@ pub fn Notices() -> Element {
                     }
                 }
             }
+            crate::push::PushToggle {}
             ErrorMsg { error: error() }
             match &*list.read() {
                 None => rsx! { p { "Carregando…" } },
