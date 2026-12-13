@@ -1,6 +1,7 @@
 //! Telas de ordem de serviço: lista, nova OS e detalhe.
 use crate::api;
 use crate::models::*;
+use crate::pay::*;
 use crate::Route;
 use dioxus::prelude::*;
 
@@ -183,12 +184,12 @@ pub fn OsDetail(id: String) -> Element {
         move || api::get_service_order(id.clone())
     });
 
-    let set_status = use_callback(move |(from, to): (String, String)| {
+    let set_status = use_callback(move |to: String| {
         let id = id.clone();
         spawn(async move {
             busy.set(true);
             error.set(None);
-            match api::change_status(id, from, to).await {
+            match api::change_status(id, to).await {
                 Ok(()) => detail.restart(),
                 Err(err) => error.set(Some(err.to_string())),
             }
@@ -238,15 +239,11 @@ pub fn OsDetail(id: String) -> Element {
                         section { class: "card",
                             h2 { "Mudar status" }
                             div { class: "chips",
-                                for s in STATUSES {
+                                for s in STATUSES.into_iter().filter(|s| !PAYMENT_STATUSES.contains(s)) {
                                     button {
                                         class: if s == current { "chip active" } else { "chip" },
-                                        disabled: busy() || s == current || PAYMENT_STATUSES.contains(&s),
-                                        title: if PAYMENT_STATUSES.contains(&s) { "Entrega e pagamento ainda não portados" } else { "" },
-                                        onclick: {
-                                            let from = current.clone();
-                                            move |_| set_status((from.clone(), s.to_string()))
-                                        },
+                                        disabled: busy() || s == current,
+                                        onclick: move |_| set_status(s.to_string()),
                                         "{s}"
                                     }
                                 }
@@ -254,6 +251,9 @@ pub fn OsDetail(id: String) -> Element {
                             if let Some(msg) = error() {
                                 p { class: "error", role: "alert", "{msg}" }
                             }
+                        }
+                        if !PAYMENT_STATUSES.contains(&current.as_str()) {
+                            Delivery { id: os.id.clone(), on_done: move |_| detail.restart() }
                         }
                         section { class: "card",
                             h2 { "Histórico" }
@@ -277,4 +277,119 @@ pub fn OsDetail(id: String) -> Element {
 /// Aceita "12,50" e "12.50".
 fn parse_money(s: &str) -> f64 {
     s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
+}
+
+/// Entrega da OS: cashback, formas de pagamento (com taxa da maquininha) ou fiado.
+#[component]
+fn Delivery(id: String, on_done: EventHandler<()>) -> Element {
+    let info = use_resource({
+        let id = id.clone();
+        move || api::delivery_info(id.clone())
+    });
+    let mut use_cashback = use_signal(|| false);
+    let mut lines = use_signal(Vec::<PaymentLine>::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+
+    let to_pay = use_memo(move || match &*info.read() {
+        Some(Ok(i)) => {
+            let applied = if use_cashback() { i.cashback_balance.min(i.total) } else { 0.0 };
+            round2((i.total - applied).max(0.0))
+        }
+        _ => 0.0,
+    });
+    // Valor a receber mudou: recomeça com uma forma só (igual ao TS)
+    use_effect(move || lines.set(vec![PaymentLine::new("pix", to_pay())]));
+
+    let deliver = use_callback(move |unpaid: bool| {
+        let id = id.clone();
+        spawn(async move {
+            busy.set(true);
+            error.set(None);
+            match api::deliver_os(id, use_cashback(), unpaid, lines()).await {
+                Ok(()) => on_done.call(()),
+                Err(err) => error.set(Some(err.to_string())),
+            }
+            busy.set(false);
+        });
+    });
+
+    let guard = info.read();
+    let i = match &*guard {
+        None => return rsx! { section { class: "card", p { "Carregando entrega…" } } },
+        Some(Err(err)) => return rsx! { section { class: "card", p { class: "error", "{err}" } } },
+        Some(Ok(i)) => i.clone(),
+    };
+    drop(guard);
+    let fees = i.fees.clone();
+    let left = remaining(to_pay(), &lines.read());
+    let complete = to_pay() <= 0.0 || is_complete(to_pay(), &lines.read());
+
+    rsx! {
+        section { class: "card delivery",
+            h2 { "Entregar" }
+            if !i.cash_open {
+                p { class: "error", role: "alert",
+                    "Caixa fechado. "
+                    Link { to: Route::Cash {}, "Abra o caixa" }
+                    " para entregar a OS."
+                }
+            } else {
+                if i.cashback_balance > 0.0 {
+                    label { class: "check",
+                        input { r#type: "checkbox", checked: use_cashback(), onchange: move |e| use_cashback.set(e.checked()) }
+                        "Usar cashback do cliente ({brl(i.cashback_balance.min(i.total))})"
+                    }
+                }
+                p { "A receber: " strong { "{brl(to_pay())}" } }
+                if to_pay() > 0.0 {
+                    for (n, line) in lines().into_iter().enumerate() {
+                        div { key: "{n}", class: "pay-line",
+                            select { aria_label: "Forma de pagamento", value: "{line.method}",
+                                onchange: move |e| {
+                                    let mut l = lines.write();
+                                    l[n].method = e.value();
+                                    l[n].pass_fee = l[n].method == "card";
+                                },
+                                for (k, label) in METHODS { option { value: k, "{label}" } }
+                            }
+                            input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal", aria_label: "Valor",
+                                value: "{line.base}",
+                                oninput: move |e| lines.write()[n].base = e.value().replace(',', ".").parse().unwrap_or(0.0) }
+                            if line.method == "card" {
+                                select { aria_label: "Parcelas", value: "{line.installments}",
+                                    onchange: move |e| lines.write()[n].installments = e.value().parse().unwrap_or(1),
+                                    for p in 1..=MAX_INSTALLMENTS { option { value: p, "{p}x" } }
+                                }
+                            }
+                            if line.method == "card" || line.method == "debit" {
+                                label { class: "check",
+                                    input { r#type: "checkbox", checked: line.pass_fee,
+                                        onchange: move |e| lines.write()[n].pass_fee = e.checked() }
+                                    "Cliente paga a taxa ({fees.percent(&line.method, line.installments)}%)"
+                                }
+                            }
+                            span { class: "muted", "Cobrar {brl(resolve(&line, &fees).charged)}" }
+                            if lines.read().len() > 1 {
+                                button { r#type: "button", class: "link", onclick: move |_| { lines.write().remove(n); }, "Remover" }
+                            }
+                        }
+                    }
+                    if left.abs() >= 0.01 {
+                        p { class: if left > 0.0 { "muted" } else { "error" },
+                            if left > 0.0 { "Falta {brl(left)}" } else { "Passou {brl(-left)} do valor" }
+                        }
+                    }
+                    button { r#type: "button", class: "secondary", disabled: left <= 0.0,
+                        onclick: move |_| lines.write().push(PaymentLine::new("cash", left)), "+ Outra forma" }
+                }
+                if let Some(msg) = error() { p { class: "error", role: "alert", "{msg}" } }
+                div { class: "actions",
+                    button { disabled: busy() || !complete, onclick: move |_| deliver(false),
+                        if busy() { "Salvando…" } else { "Confirmar entrega" } }
+                    button { class: "secondary", disabled: busy(), onclick: move |_| deliver(true), "Entregar sem pagamento" }
+                }
+            }
+        }
+    }
 }

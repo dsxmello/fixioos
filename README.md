@@ -29,5 +29,8 @@ Desktop apontando para um servidor publicado: `FIXIOOS_SERVER_URL=https://seu-se
 ## Status da migração
 - [x] Login, sessão persistente segura e logout
 - [x] Ordens de serviço: lista (busca, filtro, paginação), nova OS com itens, detalhe, histórico e troca de status
-- [ ] OS: entrega/pagamento (caixa, cashback, estoque), edição, fotos, checklist, senha de desbloqueio, impressão, link público
+- [x] Caixa: abrir (com ajuste de abertura), lançamentos, esperado por forma e fechamento com conferência (RPC `close_cash_flow`)
+- [x] Entrega da OS: várias formas de pagamento, taxa da maquininha repassada ou não, parcelas, cashback (resgate e acúmulo) e fiado; valores recalculados no servidor
+- [ ] OS: edição, fotos, checklist, senha de desbloqueio, impressão, link público, baixa de estoque
+- [ ] Caixa: sangria/suprimento, resumo de fechamento
 - [ ] Demais módulos (PDV, financeiro, contratos, estoque, loja, cobrança, push, IA)

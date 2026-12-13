@@ -1,8 +1,11 @@
 mod api;
+mod cash;
 mod models;
 mod os;
+mod pay;
 
 use dioxus::prelude::*;
+use cash::Cash;
 use os::{OsDetail, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
@@ -18,6 +21,8 @@ pub enum Route {
     OsNew {},
     #[route("/os/:id")]
     OsDetail { id: String },
+    #[route("/caixa")]
+    Cash {},
 }
 
 fn main() {
@@ -94,6 +99,10 @@ fn Authed() -> Element {
         Some(Ok(true)) => rsx! {
             header { class: "topbar",
                 strong { "fixioOS" }
+                nav {
+                    Link { to: Route::OsList {}, "OS" }
+                    Link { to: Route::Cash {}, "Caixa" }
+                }
                 button { class: "link", onclick: logout, "Sair" }
             }
             Outlet::<Route> {}
