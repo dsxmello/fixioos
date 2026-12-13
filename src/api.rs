@@ -12,7 +12,7 @@ pub(crate) mod sb {
     use serde::de::DeserializeOwned;
     use std::sync::LazyLock;
 
-    pub static HTTP: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
+    static HTTP: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 
     pub fn fail(msg: impl Into<String>) -> ServerFnError {
         ServerFnError::new(msg.into())
