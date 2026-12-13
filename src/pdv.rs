@@ -202,6 +202,7 @@ pub fn Pdv() -> Element {
     let mut search = use_signal(String::new);
     let mut category = use_signal(String::new);
     let mut show_adhoc = use_signal(|| false);
+    let mut scanning = use_signal(|| false);
     let mut client = use_signal(|| None::<Contact>);
     let mut client_search = use_signal(String::new);
     let mut use_cashback = use_signal(|| false);
@@ -286,8 +287,22 @@ pub fn Pdv() -> Element {
                                 }
                             } }
                     }
+                    button { class: "pill-btn outline", aria_label: "Escanear", onclick: move |_| scanning.set(true),
+                        span { class: "icon", aria_hidden: "true", "barcode_scanner" } span { class: "hide-sm", "Escanear" } }
                     button { class: "pill-btn outline", aria_label: "Item avulso", aria_expanded: "{show_adhoc()}", onclick: move |_| show_adhoc.toggle(),
                         span { class: "icon", aria_hidden: "true", "add" } span { class: "hide-sm", "Item Avulso" } }
+                }
+                if scanning() {
+                    BarcodeScanner {
+                        on_close: move |_| scanning.set(false),
+                        on_scan: move |code: String| {
+                            let found = match &*products.read() { Some(Ok(list)) => list.iter().find(|p| p.barcode.as_deref() == Some(code.as_str())).cloned(), _ => None };
+                            match found {
+                                Some(p) => add(&p),
+                                None => { search.set(code); scanning.set(false); }
+                            }
+                        },
+                    }
                 }
                 if show_adhoc() {
                     div { class: "card row adhoc",
@@ -418,6 +433,55 @@ pub fn Pdv() -> Element {
                             if busy() { "Registrando…" } else { "Finalizar venda" } }
                     },
                 }
+            }
+        }
+    }
+}
+
+/// Câmera + BarcodeDetector do navegador (igual ao TS). Envia {code} a cada leitura ou {err}.
+const SCAN_JS: &str = r#"
+let v=null;for(let i=0;i<40&&!v;i++){v=document.getElementById('fx-scan-video');if(!v)await new Promise(r=>setTimeout(r,25));}
+if(!v){return;}
+if(!('BarcodeDetector' in window)){dioxus.send({err:'Este navegador não lê código de barras pela câmera. Use o Chrome no Android ou um leitor USB.'});return;}
+let s;try{s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});}catch(e){dioxus.send({err:'Não foi possível abrir a câmera. Verifique a permissão do navegador.'});return;}
+window.__fxScan=s;v.srcObject=s;await v.play().catch(()=>{});
+const d=new BarcodeDetector({formats:['code_128','code_39','ean_13','ean_8','upc_a','upc_e']});
+while(window.__fxScan===s){try{const r=await d.detect(v);if(r.length){dioxus.send({code:r[0].rawValue});await new Promise(x=>setTimeout(x,1500));}}catch(e){}await new Promise(x=>requestAnimationFrame(x));}
+"#;
+const SCAN_STOP_JS: &str = "if(window.__fxScan){window.__fxScan.getTracks().forEach(t=>t.stop());window.__fxScan=null;}";
+
+#[component]
+pub fn BarcodeScanner(on_scan: EventHandler<String>, on_close: EventHandler<()>) -> Element {
+    let mut error = use_signal(|| None::<String>);
+    let mut last = use_signal(|| None::<String>);
+    use_future(move || async move {
+        let mut ev = document::eval(SCAN_JS);
+        while let Ok(msg) = ev.recv::<serde_json::Value>().await {
+            if let Some(e) = msg["err"].as_str() {
+                error.set(Some(e.to_string()));
+            } else if let Some(code) = msg["code"].as_str().map(str::trim).filter(|c| !c.is_empty() && c.len() <= 64) {
+                last.set(Some(code.to_string()));
+                on_scan.call(code.to_string());
+            }
+        }
+    });
+    use_drop(|| { document::eval(SCAN_STOP_JS); });
+    rsx! {
+        div { class: "modal-scrim", onclick: move |_| on_close.call(()) }
+        div { class: "card form sheet scanner", role: "dialog", aria_modal: "true", aria_label: "Escanear código de barras",
+            div { class: "between",
+                h2 { "Escanear" }
+                button { r#type: "button", class: "round", aria_label: "Fechar", onclick: move |_| on_close.call(()), span { class: "icon", aria_hidden: "true", "close" } }
+            }
+            if let Some(e) = error() {
+                p { class: "error", role: "alert", "{e}" }
+            } else {
+                div { class: "scan-frame",
+                    video { id: "fx-scan-video", autoplay: true, muted: true, playsinline: "true" }
+                    span { class: "scan-line", aria_hidden: "true" }
+                }
+                p { class: "muted small", role: "status",
+                    if let Some(c) = last() { "Lido: {c}" } else { "Aponte a câmera para o código de barras do produto." } }
             }
         }
     }
