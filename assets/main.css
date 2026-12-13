@@ -630,4 +630,4 @@ html.dark .calc-profit { color: #34d399; }
 .save-bar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 18px; border-radius: 999px; background: var(--md-sys-color-surface-container-high); box-shadow: 0 6px 24px rgb(0 0 0 / .18); translate: 0 140%; opacity: 0; pointer-events: none; transition: translate .35s var(--ease-dec), opacity .25s var(--ease-std); }
 .save-bar.show { translate: 0 0; opacity: 1; pointer-events: auto; }
 .save-bar button { border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
-@media (max-width: 900px) { .save-bar { bottom: calc(88px + env(safe-area-inset-bottom)); } }
+@media (max-width: 900px) { .save-bar { bottom: calc(150px + env(safe-area-inset-bottom)); } }
