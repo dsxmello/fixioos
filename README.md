@@ -41,5 +41,5 @@ Desktop apontando para um servidor publicado: `FIXIOOS_SERVER_URL=https://seu-se
 - [x] Configurações: dados da loja, cashback, taxas da maquininha, equipe e troca de loja
 - [ ] Contratos (cadastro, formulário e assinatura pelo cliente)
 - [ ] Loja online / vitrine pública, compatibilidade de peças
-- [ ] Cobrança da assinatura (Mercado Pago) e painel admin
+- [ ] Painel admin (lojas cadastradas e erros)
 - [ ] Upload de fotos da OS, notificações push, IA, cron de avisos, onboarding

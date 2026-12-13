@@ -63,7 +63,8 @@ pub(crate) mod sb {
     /// Converte erros do Supabase em mensagens seguras: nunca repassa detalhes internos.
     pub fn error_message(status: u16, body: &str) -> String {
         if body.contains("ASSINATURA_VENCIDA") {
-            return "Sua assinatura venceu. Renove para continuar.".into();
+            // Só acontece se a migration 0023_free_access não foi aplicada no banco
+            return "Gravação bloqueada pelo banco (assinatura). Peça ao administrador para aplicar a migration 0023_free_access.".into();
         }
         if body.contains("JUSTIFICATIVA_OBRIGATORIA") {
             return "Diferença de R$ 5 ou mais: explique o motivo para fechar o caixa.".into();
