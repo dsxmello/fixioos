@@ -43,7 +43,8 @@ pub struct Summary {
     pub next_event: Option<crate::notices::Event>,
     /// A pedir, a caminho, a pagar (R$)
     pub parts: (usize, usize, f64),
-    pub low_stock: usize,
+    /// (nome, quantidade, mínimo) dos produtos no estoque mínimo
+    pub low_stock: Vec<(String, i64, i64)>,
     pub activities: Vec<Activity>,
 }
 
@@ -102,13 +103,14 @@ pub async fn dashboard(today: String, tz: String) -> Result<Summary, ServerFnErr
     let db = Db::new().await?;
     #[derive(Deserialize)]
     struct P {
+        name: Option<String>,
         stock_quantity: Option<i64>,
         min_stock: Option<i64>,
     }
     let (now, _) = day_range(&today, &today, &tz).ok_or_else(|| fail("Data inválida."))?;
     let q_tx = [("select", "id,type,kind,amount,net_profit,description,category,payment_method,date".to_string()), ("and", format!("(date.gte.{a},date.lt.{b})"))];
     let q_os = [("select", "id".to_string()), ("status", "eq.Pendente".into())];
-    let q_prod = [("select", "stock_quantity,min_stock".to_string()), ("destination", "neq.test".into())];
+    let q_prod = [("select", "name,stock_quantity,min_stock".to_string()), ("destination", "neq.test".into())];
     let q_act = [("select", "id,title,description,read,date".to_string()), ("order", "date.desc".into()), ("limit", "8".into())];
     let q_ev = [("select", "id,title,description,date,type,os_id".to_string()), ("date", format!("gte.{now}")), ("order", "date.asc".into()), ("limit", "1".into())];
     let (txs, os, prods, activities, events, cash, parts) = futures::join!(
@@ -134,7 +136,10 @@ pub async fn dashboard(today: String, tz: String) -> Result<Summary, ServerFnErr
         pending: os?.len(),
         next_event: events.unwrap_or_default().into_iter().next(),
         parts: (count("requested"), count("ordered"), round2(to_pay)),
-        low_stock: prods?.iter().filter(|p| p.stock_quantity.unwrap_or(0) <= p.min_stock.unwrap_or(0) && p.min_stock.unwrap_or(0) > 0).count(),
+        low_stock: prods?.into_iter()
+            .filter(|p| p.stock_quantity.unwrap_or(0) <= p.min_stock.unwrap_or(0) && p.min_stock.unwrap_or(0) > 0)
+            .map(|p| (p.name.unwrap_or_default(), p.stock_quantity.unwrap_or(0), p.min_stock.unwrap_or(0)))
+            .collect(),
         activities: activities.unwrap_or_default(),
     })
 }
@@ -273,8 +278,22 @@ pub fn Dashboard() -> Element {
                                         }
                                     }
                                 }
-                                if d.low_stock > 0 {
-                                    Link { class: "card notice", to: crate::Route::Inventory {}, "{d.low_stock} produto(s) com estoque baixo" }
+                                if !d.low_stock.is_empty() {
+                                    section { class: "card low-stock",
+                                        div { class: "card-head",
+                                            span { class: "icon sev sev-urgent", aria_hidden: "true", "warning" }
+                                            div { h2 { "Estoque Mínimo" } small { class: "muted", "Reposição recomendada" } }
+                                            Link { class: "link", to: crate::Route::Inventory {}, "Estoque" }
+                                        }
+                                        div { class: "low-list",
+                                            for (i, (name, qty, min)) in d.low_stock.iter().enumerate() {
+                                                Link { key: "{i}", class: "low-row", to: crate::Route::Inventory {},
+                                                    span { class: "todo-text", "{name}" }
+                                                    span { class: "low-qty", "{qty} un (Mín: {min})" }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
