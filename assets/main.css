@@ -785,3 +785,11 @@ html.dark .flag-warn { color: #fbbf24; } html.dark .flag-ok2 { color: #34d399; }
 .qr-body { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding-top: 12px; }
 .qr { background: #fff; padding: 8px; border-radius: 12px; line-height: 0; }
 .qr svg { display: block; width: 100%; height: auto; max-width: 200px; }
+/* --- Catálogo: linhas e modelos --- */
+.groups summary { cursor: pointer; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.group-line { padding: 8px 0; border-top: 1px solid var(--line); }
+.group-row { display: flex; align-items: center; gap: 6px; min-height: 40px; }
+.group-row.sub { padding-left: 16px; font-size: .9rem; }
+.group-row .spacer { flex: 1; }
+.group-row .round { width: 34px; height: 34px; }
+.group-row .round .icon { font-size: 18px; }

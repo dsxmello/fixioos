@@ -292,6 +292,117 @@ pub async fn delete_template(id: String) -> Result<(), ServerFnError> {
     crate::api::db::Db::new().await?.delete("service_templates", &id).await
 }
 
+/// Filtros de uma linha (e opcionalmente de um modelo dentro dela). Linha vazia = serviços sem linha.
+#[cfg(feature = "server")]
+fn group_filters(tenant: &str, line: &str, model: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut f = vec![("user_id", format!("eq.{tenant}"))];
+    if line.trim().is_empty() {
+        f.push(("or", "(line_name.is.null,line_name.eq.\"\")".into()));
+    } else {
+        f.push(("line_name", format!("eq.{line}")));
+    }
+    if let Some(m) = model {
+        f.push(("device_name", format!("eq.{m}")));
+    }
+    f
+}
+
+/// Renomeia uma linha inteira ou um modelo dentro dela (Editar Linha / Editar Modelo do TS).
+#[server]
+pub async fn rename_catalog_group(line: String, model: Option<String>, new_name: String) -> Result<(), ServerFnError> {
+    use crate::api::{db::*, sb::fail};
+    let new_name = new_name.trim().to_string();
+    if new_name.is_empty() || !text_ok(&new_name, 200) || !text_ok(&line, 200) || !text_ok(model.as_deref().unwrap_or(""), 200) {
+        return Err(fail("Nome inválido."));
+    }
+    let db = Db::new().await?;
+    let tenant = db.tenant().await?;
+    let body = if model.is_some() { serde_json::json!({ "device_name": new_name }) } else { serde_json::json!({ "line_name": new_name }) };
+    db.patch_where("service_templates", &group_filters(&tenant, &line, model.as_deref()), &body).await
+}
+
+/// Exclui todos os serviços de uma linha ou de um modelo dela (Excluir Linha / Excluir Modelo do TS).
+#[server]
+pub async fn delete_catalog_group(line: String, model: Option<String>) -> Result<(), ServerFnError> {
+    use crate::api::{db::*, sb::fail};
+    if !text_ok(&line, 200) || !text_ok(model.as_deref().unwrap_or(""), 200) || model.as_deref().is_some_and(|m| m.trim().is_empty()) {
+        return Err(fail("Nome inválido."));
+    }
+    let db = Db::new().await?;
+    let tenant = db.tenant().await?;
+    db.delete_where("service_templates", &group_filters(&tenant, &line, model.as_deref())).await
+}
+
+/// Linhas e modelos do catálogo, para renomear ou excluir em grupo.
+#[component]
+fn CatalogGroups(items: Vec<Template>, on_done: EventHandler<()>) -> Element {
+    let mut error = use_signal(|| None::<String>);
+    let mut groups: std::collections::BTreeMap<String, std::collections::BTreeMap<String, usize>> = Default::default();
+    for t in &items {
+        *groups.entry(t.line_name.clone().unwrap_or_default().trim().to_string()).or_default().entry(t.device_name.clone()).or_default() += 1;
+    }
+    let rename = move |line: String, model: Option<String>| async move {
+        let cur = model.clone().unwrap_or_else(|| line.clone());
+        let what = if model.is_some() { "Nome do Modelo" } else { "Nome da Linha" };
+        let js = format!("return prompt({}, {});", serde_json::to_string(what).unwrap_or_default(), serde_json::to_string(&cur).unwrap_or_default());
+        let Some(new) = document::eval(&js).await.ok().and_then(|v| v.as_str().map(String::from)) else { return };
+        if new.trim().is_empty() || new.trim() == cur { return; }
+        match rename_catalog_group(line, model, new).await {
+            Ok(()) => { error.set(None); on_done.call(()); }
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+        }
+    };
+    let remove = move |line: String, model: Option<String>, n: usize| async move {
+        let name = model.clone().unwrap_or_else(|| if line.is_empty() { "Sem linha".into() } else { line.clone() });
+        let msg = format!("Excluir \"{name}\" e seus {n} serviço(s)? Isso não pode ser desfeito.");
+        if document::eval(&format!("return confirm({});", serde_json::to_string(&msg).unwrap_or_default())).await.ok().and_then(|v| v.as_bool()) != Some(true) { return; }
+        match delete_catalog_group(line, model).await {
+            Ok(()) => { error.set(None); on_done.call(()); }
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+        }
+    };
+    rsx! {
+        details { class: "card groups",
+            summary { span { class: "icon", aria_hidden: "true", "account_tree" } " Linhas e modelos" }
+            ErrorMsg { error: error() }
+            for (line, models) in groups.into_iter() {
+                {
+                    let total: usize = models.values().sum();
+                    let label = if line.is_empty() { "Sem linha".to_string() } else { line.clone() };
+                    rsx! {
+                        div { key: "{line}", class: "group-line",
+                            div { class: "group-row",
+                                strong { "{label}" } small { class: "muted", " · {total} serviço(s)" }
+                                span { class: "spacer" }
+                                if !line.is_empty() {
+                                    button { r#type: "button", class: "round", aria_label: "Editar Linha {label}", title: "Editar Linha",
+                                        onclick: { let l = line.clone(); move |_| { spawn(rename(l.clone(), None)); } },
+                                        span { class: "icon", aria_hidden: "true", "edit" } }
+                                }
+                                button { r#type: "button", class: "round danger", aria_label: "Excluir Linha {label}", title: "Excluir Linha",
+                                    onclick: { let l = line.clone(); move |_| { spawn(remove(l.clone(), None, total)); } },
+                                    span { class: "icon", aria_hidden: "true", "delete" } }
+                            }
+                            for (model, n) in models.into_iter() {
+                                div { key: "{model}", class: "group-row sub",
+                                    span { "{model}" } small { class: "muted", " · {n}" }
+                                    span { class: "spacer" }
+                                    button { r#type: "button", class: "round", aria_label: "Editar Modelo {model}", title: "Editar Modelo",
+                                        onclick: { let (l, m) = (line.clone(), model.clone()); move |_| { spawn(rename(l.clone(), Some(m.clone()))); } },
+                                        span { class: "icon", aria_hidden: "true", "edit" } }
+                                    button { r#type: "button", class: "round danger", aria_label: "Excluir Modelo {model}", title: "Excluir Modelo",
+                                        onclick: { let (l, m) = (line.clone(), model.clone()); move |_| { spawn(remove(l.clone(), Some(m.clone()), n)); } },
+                                        span { class: "icon", aria_hidden: "true", "delete" } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn Services() -> Element {
     let mut list = use_resource(list_templates);
@@ -390,6 +501,7 @@ pub fn Services() -> Element {
                 None => rsx! { p { "Carregando…" } },
                 Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
                 Some(Ok(items)) => rsx! {
+                    CatalogGroups { items: items.clone(), on_done: move |_| list.restart() }
                     ul { class: "os-list",
                         for t in items.iter().filter(|t| q.is_empty()
                             || format!("{} {} {}", t.line_name.clone().unwrap_or_default(), t.device_name, t.service_name).to_lowercase().contains(&q)) {
@@ -407,5 +519,16 @@ pub fn Services() -> Element {
                 },
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "server"))]
+mod group_tests {
+    #[test]
+    fn filtros_de_linha_e_modelo() {
+        let f = super::group_filters("t1", "Apple", Some("iPhone 11"));
+        assert_eq!(f, vec![("user_id", "eq.t1".to_string()), ("line_name", "eq.Apple".into()), ("device_name", "eq.iPhone 11".into())]);
+        let f = super::group_filters("t1", "", None);
+        assert_eq!(f[1], ("or", "(line_name.is.null,line_name.eq.\"\")".to_string()));
     }
 }

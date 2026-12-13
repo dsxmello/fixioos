@@ -319,6 +319,20 @@ pub(crate) mod db {
             Ok(())
         }
 
+        /// PATCH/DELETE com filtros PostgREST já montados (ex.: [("line_name", "eq.Apple")]).
+        pub async fn patch_where(&self, table: &str, filters: &[(&str, String)], body: &Value) -> Result<(), ServerFnError> {
+            send(req(Method::PATCH, &format!("/rest/v1/{table}"), Some(&self.token))?.query(filters).json(body)).await?;
+            Ok(())
+        }
+
+        pub async fn delete_where(&self, table: &str, filters: &[(&str, String)]) -> Result<(), ServerFnError> {
+            if filters.is_empty() {
+                return Err(fail("Filtro obrigatório."));
+            }
+            send(req(Method::DELETE, &format!("/rest/v1/{table}"), Some(&self.token))?.query(filters)).await?;
+            Ok(())
+        }
+
         pub async fn delete(&self, table: &str, id: &str) -> Result<(), ServerFnError> {
             check_id(id)?;
             send(req(Method::DELETE, &format!("/rest/v1/{table}"), Some(&self.token))?.query(&[("id", format!("eq.{id}"))])).await?;
