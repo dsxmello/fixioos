@@ -195,6 +195,7 @@ pub fn Quotes() -> Element {
                     }
                 }
             }
+            if new().is_none() { ErrorMsg { error: error() } }
             nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Situação do orçamento",
                 for (k, label) in [("waiting", "Aguardando"), ("approved", "Aprovados"), ("rejected", "Reprovados"), ("site", "Do site")] {
                     button { role: "tab", aria_selected: filter() == k, class: if filter() == k { "chip active" } else { "chip" },
@@ -241,6 +242,36 @@ pub fn Quotes() -> Element {
                                         a { class: "btn", target: "_blank", rel: "noopener noreferrer",
                                             href: "https://wa.me/{wa_phone(phone)}?text={url_encode(&share_message(&base_url, q))}",
                                             "Enviar no WhatsApp" }
+                                    }
+                                }
+                                div { class: "quote-actions",
+                                    if let Some(tk) = q.public_token.clone().filter(|_| !base_url.is_empty()) {
+                                        button { r#type: "button", class: "round", title: "Copiar link do orçamento", aria_label: "Copiar link do orçamento #{q.os_number.unwrap_or_default()}",
+                                            onclick: {
+                                                let url = format!("{base_url}/tracking/{tk}");
+                                                move |_| { document::eval(&format!("navigator.clipboard.writeText({})", serde_json::to_string(&url).unwrap_or_default())); }
+                                            },
+                                            span { class: "icon", aria_hidden: "true", "content_copy" } }
+                                    }
+                                    Link { class: "round", to: Route::OsDetail { id: q.id.clone() }, title: "Editar orçamento", aria_label: "Editar orçamento #{q.os_number.unwrap_or_default()}",
+                                        span { class: "icon", aria_hidden: "true", "edit" } }
+                                    if filter() != "approved" {
+                                        button { r#type: "button", class: "round danger", title: "Excluir orçamento", aria_label: "Excluir orçamento #{q.os_number.unwrap_or_default()}",
+                                            onclick: {
+                                                let (id, n) = (q.id.clone(), q.os_number.unwrap_or_default());
+                                                move |_| {
+                                                    let id = id.clone();
+                                                    spawn(async move {
+                                                        let ok = document::eval(&format!("return confirm('Excluir o orçamento #{n}? Isso não pode ser desfeito.');")).await.ok().and_then(|v| v.as_bool()) == Some(true);
+                                                        if !ok { return; }
+                                                        match api::delete_service_order(id).await {
+                                                            Ok(()) => { error.set(None); list.restart(); }
+                                                            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+                                                        }
+                                                    });
+                                                }
+                                            },
+                                            span { class: "icon", aria_hidden: "true", "delete" } }
                                     }
                                 }
                             }
