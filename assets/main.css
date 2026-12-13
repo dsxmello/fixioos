@@ -631,3 +631,12 @@ html.dark .calc-profit { color: #34d399; }
 .save-bar.show { translate: 0 0; opacity: 1; pointer-events: auto; }
 .save-bar button { border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
 @media (max-width: 900px) { .save-bar { bottom: calc(150px + env(safe-area-inset-bottom)); } }
+/* --- Admin (igual ao TypeScript) --- */
+.kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 16px; }
+.kpi { padding: 16px; display: grid; gap: 4px; }
+.kpi strong { font-size: 1.3rem; font-weight: 900; }
+.tenant { display: grid; gap: 12px; padding: 16px; }
+.tenant-facts { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); font-size: .75rem; color: var(--muted); }
+.tenant-facts b { color: var(--fg); }
+.warn-text { color: #d97706; font-weight: 700; }
+.center { text-align: center; padding: 24px 0; }
