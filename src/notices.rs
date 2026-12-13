@@ -58,9 +58,35 @@ pub async fn create_reminder(title: String, body: String, due_local: String, tz:
     Ok(())
 }
 
+/// Aba do aviso (igual ao TypeScript): adiado que ainda não voltou some; senão Hoje, Atrasados ou Próximos.
+pub fn reminder_tab(r: &Reminder, now: &str, tz: &str) -> Option<&'static str> {
+    let ts = if r.status == "snoozed" { r.snoozed_until.as_deref().or(r.due_at.as_deref()) } else { r.due_at.as_deref() };
+    let (d, h) = local_dt(ts?, tz)?;
+    let at = format!("{d} {h}");
+    let today = now.get(..10)?;
+    if r.status == "snoozed" && at.as_str() > now {
+        return None;
+    }
+    Some(if d.as_str() < today { "atrasados" } else if d.as_str() > today { "proximos" } else { "hoje" })
+}
+
+/// "dd/mm HH:MM" no horário local.
+fn dm_hm(ts: Option<&str>, tz: &str) -> String {
+    ts.and_then(|d| local_dt(d, tz)).map(|(d, h)| format!("{}/{} {h}", &d[8..10], &d[5..7])).unwrap_or_default()
+}
+
+#[server]
+pub async fn list_activities() -> Result<Vec<crate::dashboard::Activity>, ServerFnError> {
+    crate::api::db::Db::new().await?
+        .get("activities", &[("select", "id,title,description,read,date".into()), ("order", "date.desc".into()), ("limit", "100".into())])
+        .await
+}
+
 #[component]
 pub fn Notices() -> Element {
     let mut list = use_resource(list_reminders);
+    let history = use_resource(list_activities);
+    let mut tab = use_signal(|| "hoje");
     let mut new = use_signal(|| None::<(String, String, String)>);
     let mut error = use_signal(|| None::<String>);
     let act = move |(id, a): (String, &'static str)| async move {
@@ -80,14 +106,22 @@ pub fn Notices() -> Element {
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
+    let (now, tz) = (now_local(), tz_offset());
+    let items = match &*list.read() { Some(Ok(i)) => i.clone(), _ => vec![] };
+    let count = |k: &str| items.iter().filter(|r| reminder_tab(r, &now, &tz) == Some(k)).count();
+    let shown: Vec<Reminder> = items.iter().filter(|r| reminder_tab(r, &now, &tz) == Some(tab())).cloned().collect();
     rsx! {
         main { class: "page narrow",
             header { class: "page-head",
                 div { h1 { "Avisos" } p { class: "muted sub", "Acompanhe tudo o que acontece na sua assistência." } }
-                button { onclick: move |_| new.set(Some((String::new(), String::new(), format!("{}T09:00", today_iso())))), "+ Lembrete" }
+                button { class: "desktop-only", onclick: move |_| new.set(Some((String::new(), String::new(), format!("{}T09:00", today_iso())))), "+ Lembrete" }
             }
+            button { class: "fab", aria_label: "Novo lembrete", onclick: move |_| new.set(Some((String::new(), String::new(), format!("{}T09:00", today_iso())))),
+                span { class: "icon", aria_hidden: "true", "add" } span { "Lembrete" } }
             if let Some((t, b, d)) = new() {
-                form { class: "card form", onsubmit: create,
+                div { class: "modal-scrim", onclick: move |_| new.set(None) }
+                form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Novo lembrete", onsubmit: create,
+                    h2 { "Novo lembrete" }
                     Field { label: "Título *", required: true, value: t, on_input: move |v| new.write().as_mut().unwrap().0 = v }
                     Area { label: "Detalhes", value: b, on_input: move |v| new.write().as_mut().unwrap().1 = v }
                     Field { label: "Quando", kind: "datetime-local", value: d, on_input: move |v| new.write().as_mut().unwrap().2 = v }
@@ -97,32 +131,76 @@ pub fn Notices() -> Element {
                     }
                 }
             }
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Avisos",
+                for (k, label, icon) in [("hoje", "Hoje", "today"), ("atrasados", "Atrasados", "history"), ("proximos", "Próximos", "upcoming"), ("historico", "Histórico", "receipt_long")] {
+                    button { role: "tab", aria_selected: tab() == k, class: if tab() == k { "chip active" } else { "chip" }, onclick: move |_| tab.set(k),
+                        span { class: "icon", aria_hidden: "true", "{icon}" } " {label}"
+                        if k != "historico" && count(k) > 0 { " " span { class: "count", "{count(k)}" } } }
+                }
+            }
             crate::push::PushToggle {}
             ErrorMsg { error: error() }
-            match &*list.read() {
-                None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Tudo em dia. Nenhum aviso pendente." } },
-                Some(Ok(items)) => rsx! {
-                    ul { class: "os-list single",
-                        for r in items.iter() {
-                            li { key: "{r.id}", class: "card sev-{r.severity.clone().unwrap_or_default()}",
-                                div { class: "os-head",
-                                    strong { "{r.title}" }
-                                    span { class: "muted", "{r.due_at.as_deref().map(short_dt).unwrap_or_default()}" }
-                                }
-                                if let Some(b) = &r.body { p { "{b}" } }
-                                if r.status == "snoozed" { p { class: "muted", "Adiado até {r.snoozed_until.as_deref().map(short_dt).unwrap_or_default()}" } }
-                                div { class: "actions",
-                                    if let Some(os) = &r.os_id { Link { class: "btn", to: Route::OsDetail { id: os.clone() }, "Abrir OS" } }
-                                    button { onclick: { let id = r.id.clone(); move |_| act((id.clone(), "done")) }, "Concluir" }
-                                    button { class: "secondary", onclick: { let id = r.id.clone(); move |_| act((id.clone(), "snooze")) }, "Adiar 1 dia" }
-                                    button { class: "link", onclick: { let id = r.id.clone(); move |_| act((id.clone(), "dismiss")) }, "Dispensar" }
+            if tab() == "historico" {
+                match &*history.read() {
+                    None => rsx! { div { class: "card skeleton" } },
+                    Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
+                    Some(Ok(acts)) if acts.is_empty() => rsx! { div { class: "empty-state card", span { class: "icon", aria_hidden: "true", "receipt_long" } p { "Nenhuma atividade registrada ainda." } } },
+                    Some(Ok(acts)) => rsx! {
+                        div { class: "card flush",
+                            for a in acts.iter() {
+                                div { key: "{a.id}", class: "todo-row",
+                                    span { class: "icon tile", aria_hidden: "true", "receipt_long" }
+                                    div { class: "todo-text",
+                                        p { "{a.title}" }
+                                        if let Some(d) = &a.description { small { class: "muted", "{d}" } }
+                                    }
+                                    small { class: "muted", "{dm_hm(a.date.as_deref(), &tz)}" }
                                 }
                             }
                         }
-                    }
-                },
+                    },
+                }
+            } else {
+                match &*list.read() {
+                    None => rsx! { div { class: "os-list single", for i in 0..3 { div { key: "{i}", class: "card skeleton" } } } },
+                    Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
+                    Some(Ok(_)) if shown.is_empty() => rsx! {
+                        div { class: "empty-state card",
+                            span { class: "icon", aria_hidden: "true", "notifications" }
+                            p { match tab() { "hoje" => "Nenhum aviso para hoje. Sua assistência está correndo tranquila.", "atrasados" => "Nada atrasado por aqui. Bom trabalho!", _ => "Nenhum aviso futuro no radar." } }
+                        }
+                    },
+                    Some(Ok(_)) => rsx! {
+                        ul { class: "os-list single",
+                            for r in shown {
+                                {
+                                    let sev = r.severity.clone().unwrap_or_else(|| "info".into());
+                                    let icon = match sev.as_str() { "urgent" => "priority_high", "warning" => "warning", _ => "info" };
+                                    let when = dm_hm(r.due_at.as_deref(), &tz);
+                                    rsx! {
+                                        li { key: "{r.id}", class: "card notice",
+                                            span { class: "icon sev sev-{sev}", aria_hidden: "true", "{icon}" }
+                                            div { class: "notice-body",
+                                                div { class: "notice-title",
+                                                    strong { "{r.title}" }
+                                                    small { class: "muted", "{when}" }
+                                                    if r.status == "snoozed" { span { class: "tag", "adiado" } }
+                                                }
+                                                if let Some(b) = &r.body { p { class: "muted clamp2", "{b}" } }
+                                                div { class: "notice-actions",
+                                                    if let Some(os) = &r.os_id { Link { class: "tonal", to: Route::OsDetail { id: os.clone() }, span { class: "icon", aria_hidden: "true", "open_in_new" } "Abrir OS" } }
+                                                    button { class: "tonal", onclick: { let id = r.id.clone(); move |_| act((id.clone(), "done")) }, span { class: "icon", aria_hidden: "true", "check" } "Concluir" }
+                                                    button { class: "tonal", onclick: { let id = r.id.clone(); move |_| act((id.clone(), "snooze")) }, span { class: "icon", aria_hidden: "true", "snooze" } "Adiar 1 dia" }
+                                                    button { class: "tonal quiet", onclick: { let id = r.id.clone(); move |_| act((id.clone(), "dismiss")) }, span { class: "icon", aria_hidden: "true", "close" } "Dispensar" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                }
             }
         }
     }
@@ -336,6 +414,18 @@ pub fn Agenda() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn abas_de_avisos() {
+        let r = |due: &str, status: &str, snooze: Option<&str>| Reminder { id: "1".into(), kind: None, severity: None, title: "t".into(), body: None,
+            os_id: None, due_at: Some(due.into()), status: status.into(), snoozed_until: snooze.map(Into::into) };
+        let now = "2026-12-13 10:00";
+        assert_eq!(reminder_tab(&r("2026-12-12T12:00:00+00:00", "pending", None), now, "-03:00"), Some("atrasados"));
+        assert_eq!(reminder_tab(&r("2026-12-14T02:00:00+00:00", "pending", None), now, "-03:00"), Some("hoje")); // 23h local
+        assert_eq!(reminder_tab(&r("2026-12-15T12:00:00+00:00", "pending", None), now, "-03:00"), Some("proximos"));
+        assert_eq!(reminder_tab(&r("2026-12-10T12:00:00+00:00", "snoozed", Some("2026-12-13T18:00:00+00:00")), now, "-03:00"), None);
+        assert_eq!(reminder_tab(&r("2026-12-10T12:00:00+00:00", "snoozed", Some("2026-12-13T12:00:00+00:00")), now, "-03:00"), Some("hoje"));
+    }
 
     #[test]
     fn grade_do_mes() {

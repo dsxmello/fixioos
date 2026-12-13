@@ -72,6 +72,13 @@ pub fn today_iso() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Agora no horário local, "YYYY-MM-DD HH:MM" (comparável como texto com local_dt).
+pub fn now_local() -> String {
+    let secs = js_now_secs() as i64;
+    let m = secs.rem_euclid(86_400) / 60;
+    format!("{} {:02}:{:02}", iso_date(secs.div_euclid(86_400)), m / 60, m % 60)
+}
+
 fn js_now_secs() -> u64 {
     #[cfg(target_arch = "wasm32")]
     {
