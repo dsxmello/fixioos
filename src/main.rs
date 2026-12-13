@@ -43,7 +43,7 @@ use admin::Admin;
 use ai::Assistant;
 use auth::{AuthCallback, ResetPassword};
 use settings::SettingsPage;
-use storefront::{OnlineStore, Store, StoreProduct};
+use storefront::{OnlineStore, Store, StoreModelPage, StoreProduct};
 use os::{OsDetail, OsEdit, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
@@ -71,7 +71,14 @@ pub enum Route {
     Store { slug: String },
     #[route("/store/:slug/p/:product")]
     StoreProduct { slug: String, product: String },
+    #[route("/store/:slug/s/:model")]
+    StoreModelPage { slug: String, model: String },
     #[redirect("/dashboard", || Route::Dashboard {})]
+    #[redirect("/vitrine", || Route::Home {})]
+    #[redirect("/vitrine/:..rest", |rest: Vec<String>| { let _ = rest; Route::Home {} })]
+    #[redirect("/assinatura", || Route::Dashboard {})]
+    #[redirect("/catalog/service/:id", |id: String| { let _ = id; Route::Services {} })]
+    #[redirect("/settings/:tab", |tab: String| { let _ = tab; Route::SettingsPage {} })]
     #[redirect("/os/new", || Route::OsNew {})]
     #[redirect("/definir-palavra-passe", || Route::ResetPassword {})]
     #[redirect("/compatibility", || Route::Films {})]
@@ -88,7 +95,6 @@ pub enum Route {
     #[redirect("/showcase", || Route::OnlineStore {})]
     #[redirect("/catalog", || Route::Services {})]
     #[redirect("/l/:slug", |slug: String| Route::Store { slug })]
-    #[redirect("/store/:slug/s/:model", |slug: String, model: String| { let _ = model; Route::Store { slug } })]
     #[route("/contrato/:token")]
     ContractPublic { token: String },
     #[route("/formulario/:token")]
@@ -331,6 +337,13 @@ fn Authed() -> Element {
 mod route_tests {
     use super::Route;
     use std::str::FromStr;
+
+    #[test]
+    fn rotas_antigas_do_ts() {
+        assert!("/vitrine/x/y".parse::<Route>().ok() == Some(Route::Home {}));
+        assert!("/settings/equipe".parse::<Route>().ok() == Some(Route::SettingsPage {}));
+        assert!("/store/loja/s/iphone-13".parse::<Route>().ok() == Some(Route::StoreModelPage { slug: "loja".into(), model: "iphone-13".into() }));
+    }
 
     #[test]
     fn links_do_app_antigo() {

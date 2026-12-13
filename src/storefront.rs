@@ -59,6 +59,79 @@ pub struct StorePage {
     pub services: Vec<PublicService>,
 }
 
+/// Igual ao slugify do TS (utils/slug.ts): sem acento, "+" vira "plus", sem limite de tamanho.
+pub fn model_slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_lowercase().replace('+', " plus ").chars() {
+        let c = match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        };
+        if c.is_ascii_alphanumeric() { out.push(c) } else if !out.ends_with('-') { out.push('-') }
+    }
+    out.trim_matches('-').to_string()
+}
+
+fn wa_link(phone: &str, device: &str) -> String {
+    format!("https://wa.me/{}?text={}", wa_phone(phone), url_encode(&format!("Olá! Quero um orçamento para o meu {device}.")))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoreModel {
+    pub line: String,
+    pub device: String,
+    pub slug: String,
+    pub services: Vec<PublicService>,
+    pub min_price: Option<f64>,
+}
+
+/// Serviços agrupados por aparelho (groupServicesByModel do TS), ordenados por linha e modelo.
+pub fn group_by_model(rows: &[PublicService]) -> Vec<StoreModel> {
+    let mut out: Vec<StoreModel> = vec![];
+    for r in rows {
+        let device = r.device_name.clone().unwrap_or_default();
+        let slug = model_slug(&device);
+        if slug.is_empty() {
+            continue;
+        }
+        let i = match out.iter().position(|m| m.slug == slug) {
+            Some(i) => i,
+            None => {
+                out.push(StoreModel { line: r.line_name.clone().filter(|l| !l.is_empty()).unwrap_or_else(|| "Outros".into()), device: device.trim().into(), slug, services: vec![], min_price: None });
+                out.len() - 1
+            }
+        };
+        let m = &mut out[i];
+        m.services.push(r.clone());
+        if let (Some("from"), Some(p)) = (r.price_mode.as_deref(), r.price_from) {
+            if p > 0.0 {
+                m.min_price = Some(m.min_price.map_or(p, |x| x.min(p)));
+            }
+        }
+    }
+    // Ordem natural ("iPhone 9" antes de "iPhone 11"), como localeCompare numeric do TS.
+    let key = |s: &str| -> Vec<(String, u64)> {
+        let mut v = vec![];
+        let (mut txt, mut num) = (String::new(), String::new());
+        for c in s.to_lowercase().chars() {
+            if c.is_ascii_digit() { num.push(c) } else {
+                if !num.is_empty() { v.push((std::mem::take(&mut txt), num.parse().unwrap_or(0))); num.clear(); }
+                txt.push(c);
+            }
+        }
+        v.push((txt, num.parse().unwrap_or(0)));
+        v
+    };
+    out.sort_by(|a, b| a.line.to_lowercase().cmp(&b.line.to_lowercase()).then_with(|| key(&a.device).cmp(&key(&b.device))));
+    out
+}
+
 fn valid_slug(s: &str) -> bool {
     (3..=40).contains(&s.len()) && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
@@ -239,7 +312,7 @@ pub fn Store(slug: String) -> Element {
                                 ul { class: "tx-list",
                                     for (i, s) in p.services.iter().filter(|s| s.line_name.as_deref().unwrap_or_default() == cur).enumerate() {
                                         li { key: "{i}",
-                                            span { strong { "{s.device_name.clone().unwrap_or_default()}" } " · {s.service_name.clone().unwrap_or_default()}"
+                                            span { Link { to: Route::StoreModelPage { slug: slug.clone(), model: model_slug(s.device_name.as_deref().unwrap_or_default()) }, strong { "{s.device_name.clone().unwrap_or_default()}" } } " · {s.service_name.clone().unwrap_or_default()}"
                                                 if let Some(t) = &s.repair_time { br {} small { class: "muted", "Prazo: {t}" } } }
                                             span { match (s.price_mode.as_deref(), s.price_from) {
                                                 (Some("consult"), _) | (_, None) => "Sob consulta".to_string(),
@@ -270,6 +343,108 @@ pub fn Store(slug: String) -> Element {
                             if !p.store.address.is_empty() { p { strong { "Endereço: " } "{p.store.address}" } }
                             if !p.store.hours.is_empty() { p { strong { "Horário: " } "{p.store.hours}" } }
                             if !p.store.warranty.is_empty() { p { strong { "Garantia: " } "{p.store.warranty}" } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// /store/:slug/s/:model — serviços de um aparelho ("Conserto de iPhone 13"), como o ModelPage do TS.
+#[component]
+pub fn StoreModelPage(slug: String, model: String) -> Element {
+    let data = use_resource({
+        let slug = slug.clone();
+        move || store_page(slug.clone())
+    });
+    let mut asking = use_signal(|| None::<String>);
+    rsx! {
+        main { class: "page public",
+            match &*data.read() {
+                None => rsx! { div { class: "os-list single", for i in 0..4 { div { key: "{i}", class: "card skeleton" } } } },
+                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
+                Some(Ok(None)) => rsx! { section { class: "card", h1 { "Loja não encontrada" } } },
+                Some(Ok(Some(p))) => {
+                    let models = group_by_model(&p.services);
+                    match models.iter().find(|m| m.slug == model).cloned() {
+                        None => rsx! {
+                            div { class: "empty-state",
+                                h1 { "Modelo não encontrado" }
+                                p { class: "muted", "Esse aparelho não está no catálogo online, mas a loja pode orçar." }
+                                Link { class: "btn secondary", to: Route::Store { slug: slug.clone() }, "Ver a loja" }
+                            }
+                            RequestForm { slug: slug.clone(), source: "servico", reference: "", device: "", service: "" }
+                        },
+                        Some(m) => {
+                            let siblings: Vec<StoreModel> = models.iter().filter(|x| x.line == m.line && x.slug != m.slug).take(12).cloned().collect();
+                            let n = m.services.len();
+                            rsx! {
+                                div { class: "model-layout",
+                                    div { class: "model-main",
+                                        nav { class: "crumbs", aria_label: "Navegação",
+                                            Link { to: Route::Store { slug: slug.clone() }, "{p.store.name}" }
+                                            span { class: "icon", aria_hidden: "true", "chevron_right" }
+                                            span { "{m.line}" }
+                                            span { class: "icon", aria_hidden: "true", "chevron_right" }
+                                            strong { "{m.device}" }
+                                        }
+                                        header { class: "model-head",
+                                            span { class: "icon tile big", aria_hidden: "true", "{crate::models::device_icon(&m.device)}" }
+                                            div {
+                                                h1 { "Conserto de {m.device}" }
+                                                p { class: "muted", "{n} " if n == 1 { "serviço" } else { "serviços" }
+                                                    if let Some(v) = m.min_price { " · a partir de " strong { "{brl(v)}" } } }
+                                            }
+                                        }
+                                        ul { class: "os-list single",
+                                            for s in m.services.iter() {
+                                                li { key: "{s.service_name.clone().unwrap_or_default()}", class: "card model-service",
+                                                    div { class: "todo-text",
+                                                        h2 { "{s.service_name.clone().unwrap_or_default()}" }
+                                                        if let Some(d) = &s.description { p { class: "muted clamp2", "{d}" } }
+                                                        if let Some(t) = &s.repair_time { small { class: "muted", span { class: "icon", aria_hidden: "true", "schedule" } " {t}" } }
+                                                    }
+                                                    div { class: "model-price",
+                                                        match (s.price_mode.as_deref(), s.price_from) {
+                                                            (Some("from"), Some(v)) => rsx! { small { class: "muted", "a partir de" } strong { "{brl(v)}" } },
+                                                            _ => rsx! { strong { class: "accent", "Sob consulta" } },
+                                                        }
+                                                        button { class: "tonal", onclick: { let sv = s.service_name.clone().unwrap_or_default(); move |_| asking.set(Some(sv.clone())) }, "Pedir orçamento" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        p { class: "muted small", "O valor final depende da avaliação do aparelho. O orçamento é sem compromisso." }
+                                        if let Some(sv) = asking() {
+                                            RequestForm { key: "{sv}", slug: slug.clone(), source: "servico", reference: m.slug.clone(), device: m.device.clone(), service: sv }
+                                        }
+                                    }
+                                    aside { class: "model-side",
+                                        div { class: "card",
+                                            h2 { "Fale com a {p.store.name}" }
+                                            button { class: "block", onclick: move |_| asking.set(Some(String::new())), "Pedir orçamento do {m.device}" }
+                                            if !p.store.whatsapp.is_empty() {
+                                                a { class: "btn secondary block", target: "_blank", rel: "noopener noreferrer",
+                                                    href: wa_link(&p.store.whatsapp, &m.device),
+                                                    "WhatsApp" }
+                                            }
+                                            if !p.store.address.is_empty() { p { class: "muted small", span { class: "icon", aria_hidden: "true", "location_on" } " {p.store.address}" } }
+                                            if !p.store.hours.is_empty() { p { class: "muted small", span { class: "icon", aria_hidden: "true", "schedule" } " {p.store.hours}" } }
+                                        }
+                                        if !siblings.is_empty() {
+                                            div { class: "card",
+                                                h2 { "Outros modelos {m.line}" }
+                                                div { class: "chips",
+                                                    for x in siblings {
+                                                        Link { key: "{x.slug}", class: "chip", to: Route::StoreModelPage { slug: slug.clone(), model: x.slug.clone() }, "{x.device}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -717,6 +892,24 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
             }
             button { r#type: "submit", "Salvar" }
         }
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+    fn s(line: &str, dev: &str, mode: &str, p: Option<f64>) -> PublicService {
+        PublicService { line_name: Some(line.into()), device_name: Some(dev.into()), service_name: Some("Tela".into()), price_mode: Some(mode.into()), price_from: p, ..Default::default() }
+    }
+    #[test]
+    fn modelos() {
+        assert_eq!(model_slug("iPhone 13 Pro Max"), "iphone-13-pro-max");
+        assert_eq!(model_slug("Galaxy S23+"), "galaxy-s23-plus");
+        assert_eq!(model_slug("  Moto G (5ª) "), "moto-g-5");
+        let g = group_by_model(&[s("Apple", "iPhone 11", "from", Some(300.0)), s("Apple", "iPhone 9", "consult", None), s("Apple", "iPhone 11", "from", Some(250.0)), s("", "Xyz", "from", Some(0.0))]);
+        assert_eq!(g.iter().map(|m| m.device.as_str()).collect::<Vec<_>>(), ["iPhone 9", "iPhone 11", "Xyz"]);
+        assert_eq!((g[1].services.len(), g[1].min_price), (2, Some(250.0)));
+        assert_eq!((g[0].min_price, g[2].line.as_str(), g[2].min_price), (None, "Outros", None));
     }
 }
 
