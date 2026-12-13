@@ -684,7 +684,8 @@ pub async fn create_service_order(os: NewOs) -> Result<String, ServerFnError> {
                 json!({
                     "os_id": created.id, "user_id": tenant, "name": i.name.trim(),
                     "quantity": i.quantity, "unit_price": i.unit_price,
-                    "cost": 0, "labor": 0, "margin": 0, "on_order": false,
+                    "cost": i.cost.unwrap_or(0.0), "labor": 0, "margin": 0, "on_order": i.on_order.unwrap_or(false),
+                    "procurement_status": i.procurement_status,
                 })
             })
             .collect();

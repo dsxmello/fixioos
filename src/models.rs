@@ -156,7 +156,9 @@ pub fn items_total(items: &[OsItem]) -> f64 {
 impl OsFields {
     /// Com itens o total é a soma deles; sem itens vale o valor digitado (regra do form TS).
     pub fn computed_total(&self) -> f64 {
-        if self.items.is_empty() { self.total_price } else { items_total(&self.items) }
+        // Regra do TS: soma dos itens quando houver; peça a encomendar (preço 0) mantém o valor digitado
+        let items = items_total(&self.items);
+        if items > 0.0 { items } else { self.total_price }
     }
 
     /// Validação no servidor (fronteira de confiança).
@@ -251,7 +253,8 @@ impl NewOs {
     }
 
     pub fn total_price(&self) -> f64 {
-        if self.items.is_empty() { self.manual_price } else { self.items_total() }
+        let items = self.items_total();
+        if items > 0.0 { items } else { self.manual_price }
     }
 
     /// Validação no servidor (fronteira de confiança): nunca confiar no cliente.
@@ -368,6 +371,10 @@ mod tests {
         assert_eq!(os.total_price(), 50.0);
         os.items.push(OsItem { name: "Tela".into(), quantity: 2, unit_price: 100.0, ..Default::default() });
         assert_eq!(os.total_price(), 200.0);
+        // Peça a encomendar: só custo, o valor do cliente continua o digitado
+        os.items[0].unit_price = 0.0;
+        os.items[0].cost = Some(80.0);
+        assert_eq!(os.total_price(), 50.0);
         os.items[0].unit_price = f64::NAN;
         assert!(os.validate().is_err());
         os.items[0].unit_price = 1.0;

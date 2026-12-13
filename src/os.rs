@@ -200,7 +200,7 @@ pub fn OsNew() -> Element {
                 fieldset {
                     legend { "Peças e serviços" }
                     ItemsEditor { items: os.read().items.clone(), on_change: move |items| os.write().items = items }
-                    if os.read().items.is_empty() {
+                    if os.read().items_total() == 0.0 {
                         label { "Valor do serviço"
                             input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal",
                                 value: "{os.read().manual_price}",
@@ -225,10 +225,14 @@ fn ItemsEditor(items: Vec<OsItem>, on_change: EventHandler<Vec<OsItem>>) -> Elem
     let mut draft = use_signal(|| OsItem { quantity: 1, ..Default::default() });
     let list = items.clone();
     let add = move |_| {
-        let it = draft();
+        let mut it = draft();
         if it.name.trim().is_empty() || it.quantity < 1 {
             return;
         }
+        // Item digitado = peça a encomendar (regra do TS): o valor é o custo e vai para Encomendas;
+        // o preço do cliente fica no valor do serviço.
+        it.on_order = Some(true);
+        it.procurement_status = Some(PROCUREMENT[0].into());
         let mut next = list.clone();
         next.push(it);
         on_change.call(next);
@@ -253,7 +257,7 @@ fn ItemsEditor(items: Vec<OsItem>, on_change: EventHandler<Vec<OsItem>>) -> Elem
                         for p in PROCUREMENT { option { value: p, "{p}" } }
                     }
                 }
-                span { "{brl(it.unit_price * it.quantity as f64)}" }
+                if it.unit_price > 0.0 { span { "{brl(it.unit_price * it.quantity as f64)}" } }
                 button { r#type: "button", class: "link", aria_label: "Remover {it.name}",
                     onclick: {
                         let items = items.clone();
@@ -268,17 +272,17 @@ fn ItemsEditor(items: Vec<OsItem>, on_change: EventHandler<Vec<OsItem>>) -> Elem
             }
         }
         div { class: "row item-add",
-            label { "Item"
-                input { value: "{draft.read().name}", oninput: move |e| draft.write().name = e.value() }
+            label { "Peça"
+                input { value: "{draft.read().name}", placeholder: "Ex.: Tela iPhone XR incell", oninput: move |e| draft.write().name = e.value() }
             }
             label { "Qtd"
                 input { r#type: "number", min: 1, value: "{draft.read().quantity}",
                     oninput: move |e| draft.write().quantity = e.value().parse().unwrap_or(1) }
             }
-            label { "Preço"
-                input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal",
-                    value: "{draft.read().unit_price}",
-                    oninput: move |e| draft.write().unit_price = parse_money(&e.value()) }
+            label { "Quanto você paga pela peça"
+                input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal", placeholder: "0,00",
+                    value: "{draft.read().cost.unwrap_or(0.0)}",
+                    oninput: move |e| draft.write().cost = Some(parse_money(&e.value())) }
             }
             button { r#type: "button", onclick: add, "Adicionar" }
         }
@@ -704,7 +708,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
             fieldset {
                 legend { "Peças e serviços" }
                 ItemsEditor { items: f.read().items.clone(), on_change: move |items| f.write().items = items }
-                if f.read().items.is_empty() {
+                if crate::models::items_total(&f.read().items) == 0.0 {
                     label { "Valor do serviço"
                         input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal",
                             value: "{f.read().total_price}",
