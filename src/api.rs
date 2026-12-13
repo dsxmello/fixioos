@@ -796,6 +796,15 @@ async fn transition(token: &str, os: &OsRow, to: &str, updates: serde_json::Valu
 }
 
 /// Muda o status (exceto Entregue/Pago, que passam pelo fluxo de entrega).
+/// Exclui a OS (o banco só deixa apagar as da própria loja).
+#[server]
+pub async fn delete_service_order(id: String) -> Result<(), ServerFnError> {
+    if id.is_empty() || id.len() > 64 {
+        return Err(fail("OS inválida."));
+    }
+    db::Db::new().await?.delete("service_orders", &id).await
+}
+
 #[server]
 pub async fn change_status(id: String, to: String) -> Result<(), ServerFnError> {
     if !STATUSES.contains(&to.as_str()) {

@@ -278,8 +278,10 @@ fn unlock_text(f: &OsFields) -> String {
 
 #[component]
 pub fn OsDetail(id: String) -> Element {
+    let nav = navigator();
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
+    let mut info = use_signal(|| None::<String>);
     let mut detail = use_resource({
         let id = id.clone();
         move || api::get_service_order(id.clone())
@@ -290,127 +292,193 @@ pub fn OsDetail(id: String) -> Element {
         }
     });
 
-    let set_status = use_callback(move |to: String| {
+    let set_status = use_callback({
         let id = id.clone();
-        spawn(async move {
-            busy.set(true);
-            error.set(None);
-            match api::change_status(id, to).await {
-                Ok(()) => detail.restart(),
-                Err(err) => error.set(Some(crate::ui::clean_err(&err))),
-            }
-            busy.set(false);
-        });
+        move |to: String| {
+            let id = id.clone();
+            spawn(async move {
+                busy.set(true);
+                error.set(None);
+                match api::change_status(id, to).await {
+                    Ok(()) => detail.restart(),
+                    Err(err) => error.set(Some(crate::ui::clean_err(&err))),
+                }
+                busy.set(false);
+            });
+        }
     });
-
-    rsx! {
-        main { class: "page narrow",
-            header { class: "page-head",
-                Link { to: Route::OsList {}, "← Ordens de serviço" }
+    let delete = {
+        let id = id.clone();
+        move |_| {
+            let id = id.clone();
+            async move {
+                let ok = document::eval("return confirm('Excluir OS? Essa ação não pode ser desfeita.');").await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
+                if !ok {
+                    return;
+                }
+                match api::delete_service_order(id).await {
+                    Ok(()) => { nav.replace(Route::OsList {}); }
+                    Err(err) => error.set(Some(crate::ui::clean_err(&err))),
+                }
             }
-            match &*detail.read() {
-                None => rsx! { p { "Carregando…" } },
-                Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{err}" } },
-                Some(Ok(os)) => {
-                    let current = os.status.clone();
-                    let f = &os.fields;
-                    let checked: Vec<&str> = CHECKLIST.iter()
-                        .filter(|(k, _)| f.checklist.as_ref().and_then(|c| c.get(*k).copied().flatten()).unwrap_or(false))
-                        .map(|(_, l)| *l).collect();
-                    rsx! {
-                        section { class: "card",
-                            div { class: "os-head",
-                                h1 { "OS #{os.os_number.unwrap_or_default()}" }
-                                span { class: "badge", "{os.status}" }
+        }
+    };
+
+    let body = match &*detail.read() {
+        None => rsx! { div { class: "card skeleton tall" } },
+        Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{crate::ui::clean_err(err)}" } },
+        Some(Ok(os)) => {
+            let current = os.status.clone();
+            let f = &os.fields;
+            let done = matches!(current.as_str(), "Concluído");
+            let closed = PAYMENT_STATUSES.contains(&current.as_str()) || current == "Reprovado";
+            let track = os.public_token.clone();
+            let share = move |_| {
+                let Some(tk) = track.clone() else { return };
+                spawn(async move {
+                    let base = api::public_url().await.unwrap_or_default();
+                    let link = format!("{base}/tracking/{tk}");
+                    let js = format!("const l = {}; if (navigator.share) {{ navigator.share({{ title: 'Acompanhe sua OS', url: l }}).catch(() => {{}}); return 'shared'; }} await navigator.clipboard.writeText(l); return 'copied';", serde_json::to_string(&link).unwrap_or_default());
+                    if document::eval(&js).await.ok().and_then(|v| v.as_str().map(String::from)).as_deref() == Some("copied") {
+                        info.set(Some("Link de acompanhamento copiado.".into()));
+                    }
+                });
+            };
+            let os_id = os.id.clone();
+            rsx! {
+                header { class: "os-bar",
+                    div { class: "os-title",
+                        Link { class: "icon-btn", to: Route::OsList {}, aria_label: "Voltar para a lista", span { class: "icon", "arrow_back" } }
+                        h1 { "OS #{os.os_number.unwrap_or_default()}" }
+                        span { class: "status-pill {status_class(&current)}", "{current}" }
+                    }
+                    div { class: "os-actions no-print",
+                        button { class: "round danger", title: "Excluir OS", aria_label: "Excluir OS", onclick: delete, span { class: "icon", "delete" } }
+                        if os.public_token.is_some() {
+                            button { class: "round", title: "Compartilhar OS", aria_label: "Compartilhar OS", onclick: share, span { class: "icon", "share" } }
+                        }
+                        button { class: "round", title: "Imprimir OS", aria_label: "Imprimir OS", onclick: move |_| { document::eval("window.print()"); }, span { class: "icon", "print" } }
+                        Link { class: "pill-btn outline", to: Route::OsEdit { id: os_id.clone() }, span { class: "icon", "edit" } span { "Editar" } }
+                        if !done && !closed {
+                            button { class: "pill-btn success", disabled: busy(), onclick: move |_| set_status("Concluído".to_string()), span { class: "icon", "check_circle" } span { "Concluir" } }
+                        }
+                        if !closed {
+                            a { class: "pill-btn success", href: "#entrega", span { class: "icon", "handshake" } span { "Entregar" } }
+                        }
+                    }
+                }
+                if let Some(msg) = error() { p { class: "alert err", role: "alert", "{msg}" } }
+                if let Some(msg) = info() { p { class: "alert ok", role: "status", "{msg}" } }
+                div { class: "os-sections",
+                    section { class: "card",
+                        h2 { class: "sec", span { class: "icon", aria_hidden: "true", "person" } "Informações do Cliente" }
+                        dl { class: "facts",
+                            dt { "Cliente" } dd { "{f.client_name}" }
+                            if let Some(v) = &f.client_phone { dt { "Telefone" } dd { "{v}" } }
+                            if let Some(v) = &f.client_document { dt { "CPF/RG" } dd { "{v}" } }
+                            if let Some(v) = &f.client_address { dt { "Endereço" } dd { "{v}" } }
+                        }
+                    }
+                    section { class: "card",
+                        h2 { class: "sec", span { class: "icon", aria_hidden: "true", "smartphone" } "Aparelho" }
+                        dl { class: "facts",
+                            dt { "Aparelho" } dd { "{f.device_model}" }
+                            if let Some(v) = &f.device_color { dt { "Cor" } dd { "{v}" } }
+                            if let Some(v) = &f.device_imei { dt { "IMEI" } dd { "{v}" } }
+                            if let Some(v) = &f.serial_number { dt { "Nº de série" } dd { "{v}" } }
+                            if let Some(v) = &f.accessories { dt { "Acessórios" } dd { "{v}" } }
+                            if let Some(v) = &f.defect_reported { dt { "Defeito" } dd { "{v}" } }
+                            if let Some(v) = &f.technical_report { dt { "Laudo" } dd { "{v}" } }
+                        }
+                    }
+                    section { class: "card",
+                        h2 { class: "sec", span { class: "icon", aria_hidden: "true", "inventory_2" } "Peças e Serviços" }
+                        if f.items.is_empty() { p { class: "muted", "Sem itens." } }
+                        for (i, it) in f.items.iter().enumerate() {
+                            div { key: "{i}", class: "item-row",
+                                span { "{it.quantity}× {it.name}" }
+                                if let Some(p) = &it.procurement_status { span { class: "badge", "{p}" } }
+                                span { "{brl(it.unit_price * it.quantity as f64)}" }
                             }
-                            p { class: "muted",
-                                "Aberta em {date_br(&os.created_at)} · "
-                                Link { class: "no-print", to: Route::OsEdit { id: os.id.clone() }, "Editar" }
-                                " · "
-                                button { class: "link no-print", onclick: move |_| { document::eval("window.print()"); }, "Imprimir" }
+                        }
+                    }
+                    section { class: "card",
+                        h2 { class: "sec", span { class: "icon", aria_hidden: "true", "payments" } "Orçamento & Status" }
+                        div { class: "total-box", span { class: "muted", "Total" } strong { "{brl(f.total_price)}" } }
+                        dl { class: "facts",
+                            if let Some(v) = &f.technician { dt { "Técnico" } dd { "{v}" } }
+                            if let Some(v) = &f.estimated_time { dt { "Prazo" } dd { "{v}" } }
+                            if let Some(v) = &f.warranty { dt { "Garantia" } dd { "{v}" } }
+                            if let Some(v) = &f.public_notes { dt { "Observações" } dd { "{v}" } }
+                            dt { "Aberta em" } dd { "{date_br(&os.created_at)}" }
+                        }
+                        div { class: "chips no-print", role: "group", aria_label: "Mudar status",
+                            for s in STATUSES.into_iter().filter(|s| !PAYMENT_STATUSES.contains(s)) {
+                                button { class: if s == current { "chip active" } else { "chip" }, aria_pressed: "{s == current}",
+                                    disabled: busy() || s == current, onclick: move |_| set_status(s.to_string()), "{s}" }
                             }
-                            dl { class: "facts",
-                                dt { "Cliente" } dd { "{f.client_name}" }
-                                if let Some(v) = &f.client_phone { dt { "Telefone" } dd { "{v}" } }
-                                if let Some(v) = &f.client_document { dt { "CPF/RG" } dd { "{v}" } }
-                                if let Some(v) = &f.client_address { dt { "Endereço" } dd { "{v}" } }
-                                dt { "Aparelho" } dd { "{f.device_model}" }
-                                if let Some(v) = &f.device_color { dt { "Cor" } dd { "{v}" } }
-                                if let Some(v) = &f.device_imei { dt { "IMEI" } dd { "{v}" } }
-                                if let Some(v) = &f.serial_number { dt { "Nº de série" } dd { "{v}" } }
-                                dt { "Senha" } dd { "{unlock_text(f)}" }
-                                if let Some(v) = &f.accessories { dt { "Acessórios" } dd { "{v}" } }
-                                if !checked.is_empty() { dt { "Checklist OK" } dd { "{checked.join(\", \")}" } }
-                                if let Some(v) = &f.defect_reported { dt { "Defeito" } dd { "{v}" } }
-                                if let Some(v) = &f.technical_report { dt { "Laudo" } dd { "{v}" } }
-                                if let Some(v) = &f.technician { dt { "Técnico" } dd { "{v}" } }
-                                if let Some(v) = &f.estimated_time { dt { "Prazo" } dd { "{v}" } }
-                                if let Some(v) = &f.warranty { dt { "Garantia" } dd { "{v}" } }
-                                if let Some(v) = &f.public_notes { dt { "Observações" } dd { "{v}" } }
+                        }
+                        crate::ai::OsTextTool { id: os.id.clone() }
+                    }
+                    section { class: "card",
+                        h2 { class: "sec", span { class: "icon", aria_hidden: "true", "checklist" } "Checklist Entrada" }
+                        ul { class: "check-grid",
+                            for (k, label) in CHECKLIST {
+                                {
+                                    let ok = f.checklist.as_ref().and_then(|c| c.get(k).copied().flatten()).unwrap_or(false);
+                                    rsx! { li { key: "{k}", class: if ok { "on" } else { "" }, span { class: "icon", aria_hidden: "true", if ok { "check_circle" } else { "radio_button_unchecked" } } "{label}" span { class: "visually-hidden", if ok { " (ok)" } else { " (não verificado)" } } } }
+                                }
                             }
-                            if let Some(photos) = f.photos.as_ref().filter(|p| !p.is_empty()) {
-                                div { class: "photos",
-                                    for url in photos.iter() {
-                                        a { key: "{url}", href: "{url}", target: "_blank", rel: "noopener noreferrer",
-                                            img { src: "{url}", alt: "Foto do aparelho", loading: "lazy" }
-                                        }
+                        }
+                    }
+                    section { class: "card",
+                        h2 { class: "sec", span { class: "icon", aria_hidden: "true", "photo_camera" } "Fotos do Aparelho" }
+                        if let Some(photos) = f.photos.as_ref().filter(|p| !p.is_empty()) {
+                            div { class: "photos",
+                                for url in photos.iter() {
+                                    a { key: "{url}", href: "{url}", target: "_blank", rel: "noopener noreferrer",
+                                        img { src: "{url}", alt: "Foto do aparelho", loading: "lazy" }
                                     }
                                 }
                             }
-                            div { class: "no-print",
-                                crate::photos::PhotoUpload { id: os.id.clone(), token: None, count: f.photos.as_ref().map_or(0, Vec::len), on_done: move |_| detail.restart() }
-                                if let Some(tk) = &os.public_token { crate::photos::OsLinks { token: tk.clone() } }
-                            }
-                            crate::ai::OsTextTool { id: os.id.clone() }
                         }
-                        section { class: "card",
-                            h2 { "Peças e serviços" }
-                            if f.items.is_empty() { p { class: "muted", "Sem itens." } }
-                            for (i, it) in f.items.iter().enumerate() {
-                                div { key: "{i}", class: "item-row",
-                                    span { "{it.quantity}× {it.name}" }
-                                    if let Some(p) = &it.procurement_status { span { class: "badge", "{p}" } }
-                                    span { "{brl(it.unit_price * it.quantity as f64)}" }
-                                }
-                            }
-                            p { class: "total", "Total: {brl(f.total_price)}" }
+                        div { class: "no-print",
+                            crate::photos::PhotoUpload { id: os.id.clone(), token: None, count: f.photos.as_ref().map_or(0, Vec::len), on_done: move |_| detail.restart() }
+                            if let Some(tk) = &os.public_token { crate::photos::OsLinks { token: tk.clone() } }
                         }
-                        section { class: "card",
-                            h2 { "Mudar status" }
-                            div { class: "chips",
-                                for s in STATUSES.into_iter().filter(|s| !PAYMENT_STATUSES.contains(s)) {
-                                    button {
-                                        class: if s == current { "chip active" } else { "chip" },
-                                        disabled: busy() || s == current,
-                                        onclick: move |_| set_status(s.to_string()),
-                                        "{s}"
-                                    }
-                                }
-                            }
-                            if let Some(msg) = error() {
-                                p { class: "error", role: "alert", "{msg}" }
-                            }
-                        }
-                        if !PAYMENT_STATUSES.contains(&current.as_str()) {
-                            Delivery { id: os.id.clone(), on_done: move |_| detail.restart() }
-                        }
-                        section { class: "card",
-                            h2 { "Histórico" }
-                            ol { class: "timeline",
-                                for (i, h) in os.history.iter().enumerate() {
-                                    li { key: "{i}",
-                                        strong { "{h.status}" }
-                                        span { class: "muted", " · {date_br(&h.created_at)}" }
-                                        if let Some(d) = &h.description { p { "{d}" } }
-                                    }
+                    }
+                    section { class: "card",
+                        h2 { class: "sec", span { class: "icon", aria_hidden: "true", "lock" } "Segurança" }
+                        p { "{unlock_text(f)}" }
+                    }
+                    if !closed {
+                        div { id: "entrega", Delivery { id: os.id.clone(), on_done: move |_| detail.restart() } }
+                    }
+                    section { class: "card",
+                        h2 { class: "sec", span { class: "icon", aria_hidden: "true", "history" } "Histórico da OS" }
+                        ol { class: "timeline",
+                            for (i, h) in os.history.iter().enumerate() {
+                                li { key: "{i}",
+                                    strong { "{h.status}" }
+                                    span { class: "muted", " · {date_br(&h.created_at)}" }
+                                    if let Some(d) = &h.description { p { "{d}" } }
                                 }
                             }
                         }
                     }
                 }
+                div { class: "mobile-actions no-print",
+                    Link { class: "pill-btn outline", to: Route::OsEdit { id: os.id.clone() }, span { class: "icon", "edit" } span { "Editar" } }
+                    if !done && !closed {
+                        button { class: "pill-btn success", disabled: busy(), onclick: move |_| set_status("Concluído".to_string()), span { class: "icon", "check_circle" } span { "Concluir" } }
+                    } else if !closed {
+                        a { class: "pill-btn success", href: "#entrega", span { class: "icon", "handshake" } span { "Entregar" } }
+                    }
+                }
             }
         }
-    }
+    };
+    rsx! { main { class: "page os-page", {body} } }
 }
 
 /// Edição completa da OS.

@@ -374,3 +374,35 @@ html.dark .st-warn { color: #fcd34d; }
   .fab { display: inline-flex; align-items: center; gap: 8px; position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 40; padding: 16px 20px; border-radius: 18px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-weight: 700; text-decoration: none; box-shadow: 0 8px 24px rgb(0 0 0 / .3); }
 }
 @media (max-width: 560px) { .os-grid { grid-template-columns: 1fr 1fr; gap: 12px; } }
+
+/* --- Tela da OS (igual ao TypeScript) --- */
+.os-page { display: grid; gap: 20px; max-width: 980px; }
+.os-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.os-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.os-title h1 { margin: 0; font-size: clamp(1.15rem, 3vw, 1.6rem); white-space: nowrap; }
+.os-title .status-pill { margin: 0 0 0 6px; }
+.os-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.round { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--fg); border: 1px solid var(--line); }
+.round .icon { font-size: 20px; }
+.round.danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 30%, transparent); }
+.round:hover { background: var(--md-sys-color-surface-container-high); }
+.pill-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; min-height: 0; padding: 0 16px; border-radius: 999px; font-size: .8rem; font-weight: 700; text-decoration: none; border: 1px solid transparent; }
+.pill-btn .icon { font-size: 18px; }
+.pill-btn.outline { background: none; color: var(--fg); border-color: var(--line); }
+.pill-btn.success { background: #059669; color: #fff; }
+.pill-btn.success:hover { background: #047857; }
+.os-sections { display: grid; gap: 20px; }
+h2.sec { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 1rem; margin: 0 0 14px; }
+.total-box { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 16px; border-radius: 14px; background: var(--md-sys-color-surface-container-high); margin-bottom: 14px; }
+.total-box strong { font-size: 1.5rem; font-weight: 800; color: var(--accent); }
+.check-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.check-grid li { display: flex; align-items: center; gap: 8px; padding: 12px; border-radius: 12px; background: var(--md-sys-color-surface-container-high); color: var(--muted); }
+.check-grid li.on { color: var(--fg); }
+.check-grid li.on .icon { color: var(--ok); }
+.mobile-actions { display: none; }
+@media (max-width: 900px) {
+  .os-actions .pill-btn { display: none; }
+  .mobile-actions { display: flex; gap: 10px; position: fixed; left: 0; right: 0; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 35; padding: 10px 16px; background: var(--md-sys-color-surface-container); border-top: 1px solid var(--line); }
+  .mobile-actions .pill-btn { flex: 1; justify-content: center; height: 48px; }
+  .os-page { padding-bottom: 80px; }
+}
