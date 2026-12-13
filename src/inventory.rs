@@ -333,6 +333,7 @@ pub fn Services() -> Element {
                     Link { class: "chip", to: crate::Route::Inventory {}, "Produtos" }
                     Link { class: "chip active", to: crate::Route::Services {}, "Serviços" }
                 }
+                crate::import::ImportButton { on_done: move |_| list.restart() }
                 button { onclick: move |_| editing.set(Some(Template { location_type: Some("shop".into()), ..Default::default() })), "+ Serviço" }
             }
             if let Some(t) = editing() {
