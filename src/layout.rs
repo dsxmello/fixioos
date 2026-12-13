@@ -83,7 +83,9 @@ pub const EARLY_THEME_JS: &str = "(function(){var r=document.documentElement;r.d
 var m=navigator.deviceMemory,c=navigator.hardwareConcurrency||4,mob=/Android|iPhone|iPad|iPod/.test(navigator.userAgent),w;
 if(typeof m==='number')w=m<4||c<4||(mob&&m<=4);else if(/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){var v=navigator.userAgent.match(/OS (\\d+)_/);w=c<=4||(v&&+v[1]<=14);}else w=c<4;
 var n=navigator.connection;w=!!(w||(n&&(n.saveData||['slow-2g','2g','3g'].indexOf(n.effectiveType)>=0)));window.__fxWeak=w;
-var p=localStorage.getItem('fx_perf')||'auto';r.classList.toggle('low-end',p==='on'||(p==='auto'&&w));})();";
+var p=localStorage.getItem('fx_perf')||'auto';r.classList.toggle('low-end',p==='on'||(p==='auto'&&w));
+var sc=+localStorage.getItem('fixio_theme_scale');if(sc>=70&&sc<=130&&sc!==100)r.style.fontSize=sc+'%';
+if(localStorage.getItem('fixio_theme_font')==='system')r.classList.add('font-system');})();";
 
 /// Ripple do Material: onda a partir do ponto do toque. Um único ouvinte no documento.
 pub const RIPPLE_JS: &str = r#"(function(){if(window.__fxRipple)return;window.__fxRipple=1;
@@ -268,7 +270,47 @@ pub fn ThemePicker() -> Element {
             }
             crate::ui::ErrorMsg { error: msg() }
         }
+        InterfaceSettings {}
         PerformanceMode {}
+    }
+}
+
+/// Fonte e escala da interface (DesignSettingsTab do TS). Salvo só neste aparelho.
+/// shortcut: só a fonte embutida e a do sistema; o TS também baixava Roboto/Inter/Playfair do Google Fonts (embutir se pedirem).
+#[component]
+fn InterfaceSettings() -> Element {
+    let mut font = use_signal(|| "plus-jakarta".to_string());
+    let mut scale = use_signal(|| 100);
+    use_future(move || async move {
+        if let Ok(v) = document::eval("return [localStorage.getItem('fixio_theme_font')||'plus-jakarta', +localStorage.getItem('fixio_theme_scale')||100];").await {
+            font.set(v[0].as_str().unwrap_or("plus-jakarta").into());
+            scale.set(v[1].as_i64().unwrap_or(100));
+        }
+    });
+    let mut set_font = move |f: &'static str| {
+        font.set(f.into());
+        document::eval(&format!("localStorage.setItem('fixio_theme_font','{f}');document.documentElement.classList.toggle('font-system','{f}'==='system');"));
+    };
+    let mut set_scale = move |s: i64| {
+        scale.set(s);
+        document::eval(&format!("localStorage.setItem('fixio_theme_scale','{s}');document.documentElement.style.fontSize={};", if s == 100 { "''".to_string() } else { format!("'{s}%'") }));
+    };
+    rsx! {
+        section { class: "card",
+            h2 { "Fonte do Sistema" }
+            div { class: "chips", role: "radiogroup", aria_label: "Fonte",
+                for (k, l) in [("plus-jakarta", "Plus Jakarta Sans"), ("system", "Fonte do aparelho")] {
+                    button { role: "radio", aria_checked: "{font() == k}", class: if font() == k { "chip active" } else { "chip" }, onclick: move |_| set_font(k), "{l}" }
+                }
+            }
+            h2 { "Escala da Interface" }
+            div { class: "chips", role: "radiogroup", aria_label: "Escala da interface",
+                for (k, l) in [(90, "Compacto (90%)"), (100, "Padrão (100%)"), (110, "Confortável (110%)")] {
+                    button { role: "radio", aria_checked: "{scale() == k}", class: if scale() == k { "chip active" } else { "chip" }, onclick: move |_| set_scale(k), "{l}" }
+                }
+            }
+            small { class: "muted", "Salvo apenas neste aparelho." }
+        }
     }
 }
 

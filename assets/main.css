@@ -724,3 +724,4 @@ textarea.mono { font-family: ui-monospace, monospace; font-size: .78rem; }
 .viewer-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px !important; height: 48px !important; }
 .viewer-nav.prev { left: 8px; } .viewer-nav.next { right: 8px; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+html.font-system body, html.font-system button, html.font-system input, html.font-system select, html.font-system textarea { font-family: system-ui, sans-serif; }
