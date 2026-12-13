@@ -50,6 +50,10 @@ pub struct StoreInfo {
     pub warranty: String,
     pub maps_url: String,
     pub hero: String,
+    #[serde(default)]
+    pub reference_point: String,
+    #[serde(default)]
+    pub neighborhoods: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -158,6 +162,8 @@ fn store_info(v: &serde_json::Value) -> StoreInfo {
         warranty: s("warrantyText"),
         maps_url: safe_url(&s("googleMapsUrl")),
         hero: safe_url(&s("heroImageUrl")),
+        reference_point: s("referencePoint"),
+        neighborhoods: s("neighborhoods"),
     }
 }
 
@@ -341,6 +347,8 @@ pub fn Store(slug: String) -> Element {
                         section { class: "card",
                             if !p.store.about.is_empty() { h2 { "Sobre" } p { "{p.store.about}" } }
                             if !p.store.address.is_empty() { p { strong { "Endereço: " } "{p.store.address}" } }
+                            if !p.store.reference_point.is_empty() { p { strong { "Referência: " } "{p.store.reference_point}" } }
+                            if !p.store.neighborhoods.is_empty() { p { strong { "Atendemos: " } "{p.store.neighborhoods}" } }
                             if !p.store.hours.is_empty() { p { strong { "Horário: " } "{p.store.hours}" } }
                             if !p.store.warranty.is_empty() { p { strong { "Garantia: " } "{p.store.warranty}" } }
                         }
@@ -512,6 +520,10 @@ pub struct MyStore {
     pub warranty: String,
     pub maps_url: String,
     pub hero: String,
+    #[serde(default)]
+    pub reference_point: String,
+    #[serde(default)]
+    pub neighborhoods: String,
     pub show_products: bool,
     pub show_services: bool,
     pub price_mode: String,
@@ -540,6 +552,8 @@ pub async fn my_store() -> Result<MyStore, ServerFnError> {
         warranty: i.warranty,
         maps_url: i.maps_url,
         hero: i.hero,
+        reference_point: i.reference_point,
+        neighborhoods: i.neighborhoods,
         show_products: c["storefront"]["products"].as_bool().unwrap_or(true),
         show_services: c["storefront"]["services"].as_bool().unwrap_or(true),
         price_mode: c["publicPriceMode"].as_str().unwrap_or("from").into(),
@@ -555,7 +569,7 @@ pub async fn save_store(s: MyStore) -> Result<(), ServerFnError> {
     if !valid_slug(&slug) {
         return Err(fail("Endereço da loja: 3 a 40 letras minúsculas, números ou hífen."));
     }
-    let texts = [&s.name, &s.tagline, &s.address, &s.whatsapp, &s.instagram, &s.hours, &s.maps_url, &s.hero];
+    let texts = [&s.name, &s.tagline, &s.address, &s.whatsapp, &s.instagram, &s.hours, &s.maps_url, &s.hero, &s.reference_point, &s.neighborhoods];
     if s.name.trim().is_empty() || texts.iter().any(|t| !text_ok(t, 300)) || !text_ok(&s.about, 3000) || !text_ok(&s.warranty, 2000)
         || !matches!(s.price_mode.as_str(), "from" | "consult")
     {
@@ -575,6 +589,7 @@ pub async fn save_store(s: MyStore) -> Result<(), ServerFnError> {
         ("fullAddress", json!(s.address.trim())), ("whatsapp", json!(wa)), ("instagramHandle", json!(s.instagram.trim())),
         ("openingHours", json!(s.hours.trim())), ("warrantyText", json!(s.warranty.trim())),
         ("googleMapsUrl", json!(safe_url(s.maps_url.trim()))), ("heroImageUrl", json!(safe_url(s.hero.trim()))),
+        ("referencePoint", json!(s.reference_point.trim())), ("neighborhoods", json!(s.neighborhoods.trim())),
         ("storefront", json!({ "products": s.show_products, "services": s.show_services })),
         ("publicPriceMode", json!(s.price_mode)), ("ownerUserId", json!(tenant)),
     ] {
@@ -874,6 +889,7 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
             Area { label: "Sobre a loja", value: st.read().about.clone(), on_input: move |v| st.write().about = v }
             div { class: "row", {t!("WhatsApp", whatsapp)} {t!("Instagram (@)", instagram)} {t!("Horário", hours)} }
             {t!("Endereço completo", address)}
+            div { class: "row", {t!("Ponto de referência", reference_point)} {t!("Bairros atendidos", neighborhoods)} }
             div { class: "row", {t!("Link do Google Maps", maps_url)} {t!("Imagem de capa (link https)", hero)} }
             Area { label: "Texto de garantia", value: st.read().warranty.clone(), on_input: move |v| st.write().warranty = v }
             fieldset { legend { "O que mostrar" }
