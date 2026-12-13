@@ -435,3 +435,25 @@ h2.sec { display: flex; align-items: center; gap: 8px; color: var(--accent); fon
 .sheet { position: fixed; z-index: 61; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 94vw); max-height: 90dvh; overflow-y: auto; border-radius: 24px; box-shadow: 0 20px 60px rgb(0 0 0 / .4); }
 @media (max-width: 640px) { .sheet { top: auto; bottom: 0; transform: translateX(-50%); width: 100vw; border-radius: 24px 24px 0 0; max-height: 92dvh; } .product-grid { grid-template-columns: 1fr 1fr; gap: 10px; } }
 button.fab { border: 0; }
+/* --- Mesa de Reparo (igual ao TypeScript) --- */
+.board { grid-auto-columns: minmax(270px, 288px); scroll-snap-type: x mandatory; }
+.column { background: var(--md-sys-color-surface-container-low); border: 2px solid var(--line); scroll-snap-align: start; min-height: 200px; }
+.column.drop { border-color: var(--accent); border-style: dashed; background: color-mix(in srgb, var(--accent) 6%, var(--md-sys-color-surface-container-low)); }
+.col-head { display: flex; align-items: center; gap: 6px; padding: 4px 4px 8px; border-bottom: 1px solid var(--line); }
+.col-head h2 { margin: 0; font-size: .8rem; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.col-head .icon { font-size: 18px; color: var(--muted); }
+.col-head .count { font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--md-sys-color-surface-container-highest); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot-neutral { background: color-mix(in srgb, var(--muted) 60%, transparent); } .dot-accent { background: var(--accent); } .dot-info { background: #3b82f6; }
+.dot-warn { background: #f59e0b; } .dot-ok { background: var(--ok); } .dot-strong { background: var(--fg); }
+.col-empty { font-size: .8rem; text-align: center; padding: 16px 0; }
+.board-card { display: grid; gap: 4px; padding: 12px; background: var(--md-sys-color-surface-container); cursor: grab; border-left: 4px solid transparent; }
+.board-card:active { cursor: grabbing; }
+.board-card.age-yellow { border-left-color: #f59e0b; }
+.board-card.age-red { border-left-color: var(--err); }
+.age-pill { font-size: .65rem; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: var(--md-sys-color-surface-container-highest); }
+.age-red .age-pill { color: var(--err); } .age-yellow .age-pill { color: #d97706; }
+.board-link { color: var(--fg); text-decoration: none; font-size: .85rem; }
+.board-link:hover { color: var(--accent); }
+.board-card .move { font-size: .78rem; padding: 6px 8px; border-radius: 10px; }
+@media (max-width: 640px) { .board { grid-auto-columns: calc(100vw - 56px); } }

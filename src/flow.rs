@@ -139,6 +139,26 @@ pub fn Quotes() -> Element {
 /// Colunas da mesa (Pago só aparece junto com Entregue, como no TS).
 const BOARD: [&str; 6] = ["Pendente", "Em Análise", "Orçado", "Aguardando Peça", "Concluído", "Entregue"];
 
+/// Ícone e cor de cada coluna (iguais ao app TypeScript).
+fn column_style(s: &str) -> (&'static str, &'static str) {
+    match s {
+        "Pendente" => ("schedule", "dot-neutral"),
+        "Em Análise" => ("search", "dot-accent"),
+        "Orçado" => ("request_quote", "dot-info"),
+        "Aguardando Peça" => ("local_shipping", "dot-warn"),
+        "Concluído" => ("check_circle", "dot-ok"),
+        _ => ("handshake", "dot-strong"),
+    }
+}
+
+/// Dias desde a abertura: amarelo a partir de 3, vermelho a partir de 7 (padrão do TypeScript).
+pub fn age_days(created_at: &str, today: &str) -> i64 {
+    match (crate::ui::days_from_civil(created_at.get(..10).unwrap_or_default()), crate::ui::days_from_civil(today)) {
+        (Some(a), Some(b)) => (b - a).max(0),
+        _ => 0,
+    }
+}
+
 #[component]
 pub fn Board() -> Element {
     let mut data = use_resource(|| async {
@@ -149,41 +169,95 @@ pub fn Board() -> Element {
         Ok::<_, ServerFnError>(all)
     });
     let mut error = use_signal(|| None::<String>);
+    let mut late_only = use_signal(|| false);
+    let mut search = use_signal(String::new);
+    let mut dragging = use_signal(|| None::<String>);
+    let mut over = use_signal(|| None::<&'static str>);
     let move_to = move |(id, to): (String, String)| async move {
         match api::change_status(id, to).await {
             Ok(()) => data.restart(),
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
+    let today = crate::ui::today_iso();
+    let q = search().to_lowercase();
     rsx! {
         main { class: "page wide",
-            header { class: "page-head", h1 { "Mesa de reparo" } }
+            header { class: "page-head",
+                div { h1 { "Mesa de Reparo" } p { class: "muted sub", "Arraste os cartões entre as colunas ou use \"Mover para…\"." } }
+            }
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Filtro de prazo",
+                button { role: "tab", aria_selected: !late_only(), class: if !late_only() { "chip active" } else { "chip" }, onclick: move |_| late_only.set(false), "Todas" }
+                button { role: "tab", aria_selected: late_only(), class: if late_only() { "chip active" } else { "chip" }, onclick: move |_| late_only.set(true), "Atrasadas" }
+            }
+            div { class: "searchbar",
+                span { class: "icon", aria_hidden: "true", "search" }
+                input { r#type: "search", placeholder: "Buscar por cliente, modelo ou nº da OS...", aria_label: "Buscar", value: search, oninput: move |e| search.set(e.value()) }
+            }
             ErrorMsg { error: error() }
             match &*data.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { div { class: "board", for i in 0..4 { div { key: "{i}", class: "card skeleton tall" } } } },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(all)) => rsx! {
-                    div { class: "board",
-                        for col in BOARD {
-                            section { key: "{col}", class: "column",
-                                h2 { "{col} " span { class: "muted", "({all.iter().filter(|o| o.status == col).count()})" } }
-                                for os in all.iter().filter(|o| o.status == col) {
-                                    div { key: "{os.id}", class: "card os",
-                                        Link { to: Route::OsDetail { id: os.id.clone() }, strong { "#{os.os_number.unwrap_or_default()} · {os.client_name}" } }
-                                        p { "{os.device_model}" }
-                                        if col != "Entregue" {
-                                            select { aria_label: "Mover OS #{os.os_number.unwrap_or_default()}", value: "",
-                                                onchange: { let id = os.id.clone(); move |e: FormEvent| { if !e.value().is_empty() { spawn(move_to((id.clone(), e.value()))); } } },
-                                                option { value: "", "Mover para…" }
-                                                for s in BOARD.iter().filter(|s| **s != col && **s != "Entregue") { option { value: *s, "{s}" } }
+                Some(Ok(all)) => {
+                    let shown: Vec<_> = all.iter()
+                        .filter(|o| !late_only() || (o.status != "Entregue" && age_days(&o.created_at, &today) >= 7))
+                        .filter(|o| q.is_empty() || o.client_name.to_lowercase().contains(&q) || o.device_model.to_lowercase().contains(&q) || o.os_number.is_some_and(|n| n.to_string() == q))
+                        .cloned().collect();
+                    rsx! {
+                        div { class: "board",
+                            for col in BOARD {
+                                {
+                                    let (icon, dot) = column_style(col);
+                                    let cards: Vec<_> = shown.iter().filter(|o| o.status == col).cloned().collect();
+                                    rsx! {
+                                        section { key: "{col}", class: if over() == Some(col) { "column drop" } else { "column" }, aria_label: "{col}",
+                                            ondragover: move |e| { e.prevent_default(); over.set(Some(col)); },
+                                            ondragleave: move |_| over.set(None),
+                                            ondrop: move |e| {
+                                                e.prevent_default();
+                                                over.set(None);
+                                                if let Some(id) = dragging.take() { spawn(move_to((id, col.to_string()))); }
+                                            },
+                                            div { class: "col-head",
+                                                span { class: "dot {dot}" }
+                                                span { class: "icon", aria_hidden: "true", "{icon}" }
+                                                h2 { "{col}" }
+                                                span { class: "count", "{cards.len()}" }
+                                            }
+                                            if cards.is_empty() { p { class: "muted col-empty", "Nenhuma OS" } }
+                                            for os in cards {
+                                                {
+                                                    let age = age_days(&os.created_at, &today);
+                                                    let age_class = if col == "Entregue" { "" } else if age >= 7 { "age-red" } else if age >= 3 { "age-yellow" } else { "" };
+                                                    rsx! {
+                                                        div { key: "{os.id}", class: "card board-card {age_class}", draggable: "true",
+                                                            ondragstart: { let id = os.id.clone(); move |_| dragging.set(Some(id.clone())) },
+                                                            ondragend: move |_| over.set(None),
+                                                            div { class: "between",
+                                                                span { class: "os-num", "#{os.os_number.unwrap_or_default()}" }
+                                                                if !age_class.is_empty() { span { class: "age-pill", "{age}d" } }
+                                                            }
+                                                            Link { class: "board-link", to: Route::OsDetail { id: os.id.clone() }, strong { "{os.device_model}" } }
+                                                            span { class: "os-client clamp", "{os.client_name}" }
+                                                            if os.total_price > 0.0 { span { class: "os-price", "{brl(os.total_price)}" } }
+                                                            if col != "Entregue" {
+                                                                select { class: "move", aria_label: "Mover OS #{os.os_number.unwrap_or_default()}", value: "",
+                                                                    onchange: { let id = os.id.clone(); move |e: FormEvent| { if !e.value().is_empty() { spawn(move_to((id.clone(), e.value()))); } } },
+                                                                    option { value: "", "Mover para…" }
+                                                                    for s in BOARD.iter().filter(|s| **s != col && **s != "Entregue") { option { value: *s, "{s}" } }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                        p { class: "muted", "Mostra até {PAGE_SIZE} OS por coluna. Para entregar, abra a OS." }
                     }
-                    p { class: "muted", "Mostra até {PAGE_SIZE} OS por coluna. Para entregar, abra a OS." }
                 },
             }
         }
@@ -396,4 +470,14 @@ pub fn Parts() -> Element {
 fn supplier_wa(phone: &str, p: &PartOrder) -> String {
     let text = format!("Olá! Gostaria de pedir: {}x {}", p.quantity, p.description);
     format!("https://wa.me/{}?text={}", wa_phone(phone), url_encode(&text))
+}
+
+#[cfg(test)]
+mod board_tests {
+    #[test]
+    fn idade() {
+        assert_eq!(super::age_days("2026-12-06T10:00:00+00:00", "2026-12-13"), 7);
+        assert_eq!(super::age_days("2026-12-14T10:00:00+00:00", "2026-12-13"), 0);
+        assert_eq!(super::age_days("lixo", "2026-12-13"), 0);
+    }
 }
