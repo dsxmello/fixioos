@@ -331,6 +331,10 @@ pub fn OsDetail(id: String) -> Element {
                                     }
                                 }
                             }
+                            div { class: "no-print",
+                                crate::photos::PhotoUpload { id: os.id.clone(), token: None, count: f.photos.as_ref().map_or(0, Vec::len), on_done: move |_| detail.restart() }
+                                if let Some(tk) = &os.public_token { crate::photos::OsLinks { token: tk.clone() } }
+                            }
                         }
                         section { class: "card",
                             h2 { "Peças e serviços" }

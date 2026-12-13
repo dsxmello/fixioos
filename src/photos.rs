@@ -1,0 +1,210 @@
+//! Fotos da OS: a imagem é reduzida no navegador (até 1200px, WebP/JPEG) e o servidor
+//! confere o tipo pelo conteúdo antes de gravar no Storage do Supabase (bucket PFP).
+use crate::Route;
+use crate::ui::*;
+use dioxus::prelude::*;
+
+pub const MAX_PHOTOS: usize = 3;
+// Cabe no limite de corpo do servidor (2 MB) mesmo em base64.
+const MAX_BYTES: usize = 1_000_000;
+
+/// Tipo real da imagem pelos primeiros bytes (não confia no nome nem no navegador).
+pub fn image_kind(b: &[u8]) -> Option<(&'static str, &'static str)> {
+    if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some(("image/jpeg", "jpg"))
+    } else if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some(("image/png", "png"))
+    } else if b.len() > 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some(("image/webp", "webp"))
+    } else {
+        None
+    }
+}
+
+/// "data:image/...;base64,XXXX" -> bytes, com limite de tamanho.
+pub fn decode_data_url(s: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let (head, data) = s.split_once(',')?;
+    if !head.starts_with("data:image/") || !head.ends_with(";base64") || data.len() > MAX_BYTES * 4 / 3 + 4 {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
+    (bytes.len() <= MAX_BYTES).then_some(bytes)
+}
+
+#[cfg(feature = "server")]
+async fn store(folder_owner: &str, token: Option<&str>, bytes: Vec<u8>) -> Result<String, ServerFnError> {
+    use crate::api::sb::*;
+    let (mime, ext) = image_kind(&bytes).ok_or_else(|| fail("Envie uma foto (JPG, PNG ou WebP)."))?;
+    let path = format!("{folder_owner}/OS/{}.{ext}", uuid::Uuid::new_v4().simple());
+    send(req(reqwest::Method::POST, &format!("/storage/v1/object/PFP/{path}"), token)?
+        .header("Content-Type", mime)
+        .header("Cache-Control", "3600")
+        .body(bytes))
+    .await?;
+    let base = std::env::var("SUPABASE_URL").unwrap_or_default();
+    Ok(format!("{}/storage/v1/object/public/PFP/{path}", base.trim_end_matches('/')))
+}
+
+/// Loja logada: grava a foto na pasta do próprio login e adiciona à OS.
+#[server]
+pub async fn add_os_photo(id: String, image: String) -> Result<(), ServerFnError> {
+    use crate::api::{db::*, sb::fail, session::jwt_sub};
+    check_id(&id)?;
+    let bytes = decode_data_url(&image).ok_or_else(|| fail("Foto muito grande ou inválida."))?;
+    let db = Db::new().await?;
+    #[derive(serde::Deserialize)]
+    struct Row {
+        photos: Option<Vec<String>>,
+    }
+    let rows: Vec<Row> = db.get("service_orders", &[("select", "photos".into()), ("id", format!("eq.{id}"))]).await?;
+    let mut photos = rows.into_iter().next().ok_or_else(|| fail("OS não encontrada."))?.photos.unwrap_or_default();
+    if photos.len() >= MAX_PHOTOS {
+        return Err(fail("Limite de 3 fotos por OS."));
+    }
+    let uid = jwt_sub(&db.token).ok_or_else(|| fail("Sessão expirada, entre novamente."))?;
+    photos.push(store(&uid, Some(&db.token), bytes).await?);
+    db.patch("service_orders", &id, &serde_json::json!({ "photos": photos })).await
+}
+
+/// Link público (celular do técnico ou do cliente): pasta "public" + RPC que limita a 3 fotos.
+#[server]
+pub async fn add_os_photo_by_token(token: String, image: String) -> Result<(), ServerFnError> {
+    use crate::api::sb::*;
+    let os = crate::public::track_os(token.clone()).await?.ok_or_else(|| fail("Link inválido."))?;
+    if os.photos.len() >= MAX_PHOTOS {
+        return Err(fail("Limite de 3 fotos atingido."));
+    }
+    if matches!(os.status.as_str(), "Entregue" | "Pago") {
+        return Err(fail("Esta OS já foi entregue."));
+    }
+    let bytes = decode_data_url(&image).ok_or_else(|| fail("Foto muito grande ou inválida."))?;
+    let url = store("public", None, bytes).await?;
+    send(req(reqwest::Method::POST, "/rest/v1/rpc/update_os_photos_by_token", None)?.json(&serde_json::json!({ "p_token": token, "p_photos": [url] }))).await?;
+    Ok(())
+}
+
+/// Lê as fotos escolhidas no input e reduz cada uma; devolve data URLs.
+const SHRINK_JS: &str = r#"
+const input = document.getElementById('os-photo-input');
+const files = Array.from(input.files || []).slice(0, await dioxus.recv());
+const out = [];
+for (const f of files) {
+  if (!f.type.startsWith('image/')) continue;
+  const bmp = await createImageBitmap(f);
+  const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  let url = c.toDataURL('image/webp', 0.8);
+  if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/jpeg', 0.8);
+  out.push(url);
+}
+input.value = '';
+return out;
+"#;
+
+#[component]
+pub fn PhotoUpload(id: String, token: Option<String>, count: usize, on_done: EventHandler<()>) -> Element {
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let left = MAX_PHOTOS.saturating_sub(count);
+    let upload = move |_| {
+        let (id, token) = (id.clone(), token.clone());
+        async move {
+            busy.set(true);
+            error.set(None);
+            let mut ev = document::eval(SHRINK_JS);
+            let _ = ev.send(left);
+            let images: Vec<String> = match ev.await.ok().map(serde_json::from_value) {
+                Some(Ok(v)) => v,
+                _ => {
+                    error.set(Some("Não foi possível ler a foto.".into()));
+                    busy.set(false);
+                    return;
+                }
+            };
+            for img in images {
+                let r = match &token {
+                    Some(t) => add_os_photo_by_token(t.clone(), img).await,
+                    None => add_os_photo(id.clone(), img).await,
+                };
+                if let Err(e) = r {
+                    error.set(Some(e.to_string()));
+                    break;
+                }
+            }
+            busy.set(false);
+            on_done.call(());
+        }
+    };
+    rsx! {
+        if left > 0 {
+            label { class: "btn secondary upload",
+                if busy() { "Enviando…" } else { "Adicionar fotos ({left} restantes)" }
+                input { id: "os-photo-input", r#type: "file", accept: "image/*", multiple: true, capture: "environment",
+                    disabled: busy(), class: "visually-hidden", onchange: upload }
+            }
+        } else {
+            p { class: "muted", "Limite de {MAX_PHOTOS} fotos atingido." }
+        }
+        ErrorMsg { error: error() }
+    }
+}
+
+/// Links públicos da OS para copiar/enviar.
+#[component]
+pub fn OsLinks(token: String) -> Element {
+    let base = use_resource(crate::api::public_url);
+    let b = match &*base.read() { Some(Ok(b)) if !b.is_empty() => b.clone(), _ => return rsx! {} };
+    rsx! {
+        p { class: "muted",
+            small { "Acompanhamento do cliente: " a { href: "{b}/tracking/{token}", target: "_blank", rel: "noopener", "{b}/tracking/{token}" } }
+            br {}
+            small { "Enviar fotos pelo celular: " a { href: "{b}/os/upload/{token}", target: "_blank", rel: "noopener", "{b}/os/upload/{token}" } }
+        }
+    }
+}
+
+/// Página pública para mandar fotos pelo celular.
+#[component]
+pub fn QuickUpload(token: String) -> Element {
+    let mut data = use_resource({
+        let token = token.clone();
+        move || crate::public::track_os(token.clone())
+    });
+    rsx! {
+        main { class: "page narrow public",
+            match &*data.read() {
+                None => rsx! { p { "Carregando…" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } } },
+                Some(Ok(Some(os))) => rsx! {
+                    section { class: "card",
+                        h1 { "Fotos da OS #{os.os_number.unwrap_or_default()}" }
+                        p { "{os.device_model.clone().unwrap_or_default()}" }
+                        div { class: "photos",
+                            for u in os.photos.iter() { img { key: "{u}", src: "{u}", alt: "Foto do aparelho" } }
+                        }
+                        PhotoUpload { id: String::new(), token: Some(token.clone()), count: os.photos.len(), on_done: move |_| data.restart() }
+                        Link { to: Route::Tracking { token: token.clone() }, "Ver acompanhamento" }
+                    }
+                },
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imagens() {
+        assert_eq!(image_kind(&[0xFF, 0xD8, 0xFF, 0xE0]).unwrap().1, "jpg");
+        assert_eq!(image_kind(b"RIFF\0\0\0\0WEBPVP8 ").unwrap().1, "webp");
+        assert!(image_kind(b"<svg onload=x>").is_none());
+        assert_eq!(decode_data_url("data:image/png;base64,iVBORw0K").unwrap()[..4], [0x89, b'P', b'N', b'G']);
+        assert!(decode_data_url("data:text/html;base64,PGI+").is_none());
+    }
+}

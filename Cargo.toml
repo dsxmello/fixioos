@@ -9,14 +9,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
-base64 = { version = "0.22", optional = true }
+base64 = "0.22"
 futures = { version = "0.3", optional = true }
 
 [features]
 default = []
 web = ["dioxus/web"]
 desktop = ["dioxus/desktop"]
-server = ["dioxus/server", "dep:reqwest", "dep:uuid", "dep:base64", "dep:futures"]
+server = ["dioxus/server", "dep:reqwest", "dep:uuid", "dep:futures"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"

@@ -14,6 +14,7 @@ mod os;
 #[cfg_attr(not(feature = "server"), allow(dead_code))] // parte das regras só roda no servidor
 mod pay;
 mod pdv;
+mod photos;
 mod public;
 mod settings;
 mod storefront;
@@ -28,6 +29,7 @@ use inventory::{Inventory, Services};
 use pdv::Pdv;
 use notices::{Agenda, Notices};
 use public::Tracking;
+use photos::QuickUpload;
 use contracts::{ContractClientForm, ContractEdit, ContractNew, ContractPublic, ContractView, Contracts};
 use auth::{AuthCallback, ResetPassword};
 use settings::SettingsPage;
@@ -43,6 +45,8 @@ pub enum Route {
     // Mesmo caminho do app TS: links já enviados aos clientes continuam valendo
     #[route("/tracking/:token")]
     Tracking { token: String },
+    #[route("/os/upload/:token")]
+    QuickUpload { token: String },
     #[route("/auth/callback")]
     AuthCallback {},
     #[route("/reset-password")]

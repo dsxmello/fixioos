@@ -104,6 +104,8 @@ pub struct OsDetail {
     pub status: String,
     pub approved_by_client: Option<bool>,
     pub created_at: String,
+    #[serde(default)]
+    pub public_token: Option<String>,
     #[serde(flatten)]
     pub fields: OsFields,
     #[serde(default)]

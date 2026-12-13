@@ -133,3 +133,6 @@ a.btn { display: inline-block; text-align: center; }
 .products { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
 .product { display: grid; gap: 4px; text-decoration: none; color: inherit; }
 .product img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+label.upload { cursor: pointer; display: inline-block; margin: 8px 0; }
+label.upload:focus-within { outline: 2px solid var(--accent, #3b82f6); }

@@ -177,6 +177,16 @@ pub(crate) mod session {
         serde_json::from_slice::<Claims>(&payload).ok().map(|c| c.exp)
     }
 
+    /// Id do usuário (claim `sub`) do token já validado pelo Supabase.
+    pub fn jwt_sub(jwt: &str) -> Option<String> {
+        #[derive(serde::Deserialize)]
+        struct Claims {
+            sub: String,
+        }
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(jwt.split('.').nth(1)?).ok()?;
+        serde_json::from_slice::<Claims>(&payload).ok().map(|c| c.sub).filter(|s| super::sb::is_uuid(s))
+    }
+
     /// Grava (Some) ou apaga (None) o cookie da sessão na resposta.
     pub fn write(tokens: Option<&Tokens>) {
         let Some(ctx) = FullstackContext::current() else { return };
@@ -407,7 +417,7 @@ pub async fn list_service_orders(
 }
 
 #[cfg(feature = "server")]
-const DETAIL_SELECT: &str = "id,os_number,status,approved_by_client,created_at,\
+const DETAIL_SELECT: &str = "id,os_number,status,approved_by_client,created_at,public_token,\
     client_name,client_phone,client_document,client_address,device_model,device_imei,device_color,\
     serial_number,accessories,defect_reported,technical_report,unlock_type,unlock_pattern,checklist,\
     warranty,technician,estimated_time,public_notes,photos,total_price,\
