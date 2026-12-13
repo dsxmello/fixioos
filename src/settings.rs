@@ -820,3 +820,15 @@ fn TeamTab() -> Element {
         }
     }
 }
+
+#[cfg(test)]
+mod tab_slug_tests {
+    use super::*;
+    #[test]
+    fn abas_do_typescript() {
+        let all = ["loja", "conta", "equipe", "aparencia", "notificacoes", "impressao", "integracoes"].map(tab_from_slug);
+        assert!(all.iter().all(Option::is_some));
+        assert!(all.iter().zip(TABS).all(|(t, (want, _, _))| *t == Some(want)), "mesma ordem das abas");
+        assert!(tab_from_slug("").is_none() && tab_from_slug("loja-online").is_none());
+    }
+}
