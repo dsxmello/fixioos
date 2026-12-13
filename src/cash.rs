@@ -19,6 +19,8 @@ pub fn CashPanel() -> Element {
     let mut note = use_signal(String::new);
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
+    let mut moving = use_signal(|| None::<&'static str>);
+    let mut closing = use_signal(|| false);
 
     let run = move |fut: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), ServerFnError>>>>| {
         spawn(async move {
@@ -28,6 +30,7 @@ pub fn CashPanel() -> Element {
                 Ok(()) => {
                     counted.set(None);
                     amount.set(None);
+                    closing.set(false);
                     note.set(String::new());
                     state.restart();
                 }
@@ -73,7 +76,43 @@ pub fn CashPanel() -> Element {
             let out: f64 = flow.transactions.iter().filter(|t| t.kind_type != "income").map(|t| t.amount).sum();
             let net = round2(gross - out);
             let margin = if gross > 0.0 { (net / gross * 100.0).round() } else { 0.0 };
+            let wd: f64 = flow.transactions.iter().filter(|t| t.kind.as_deref() == Some("withdrawal")).map(|t| t.amount).sum();
+            let dep: f64 = flow.transactions.iter().filter(|t| t.kind.as_deref() == Some("deposit")).map(|t| t.amount).sum();
+            let sales: Vec<_> = flow.transactions.iter().filter(|t| t.kind.as_deref() == Some("sale")).collect();
+            let sales_total: f64 = sales.iter().map(|t| t.amount).sum();
             rsx! {
+                div { class: "card drawer",
+                    div { class: "between drawer-top",
+                        div {
+                            p { class: "live", span { class: "pulse" } "Caixa aberto desde {date_br(&flow.date)}" }
+                            small { class: "cap", "Na gaveta agora" }
+                            strong { class: "drawer-cash", "{brl(exp[0])}" }
+                            small { class: "muted", "Fundo {brl(initial)}" if wd > 0.0 { " · sangrias {brl(wd)}" } if dep > 0.0 { " · suprimentos {brl(dep)}" } }
+                        }
+                        div { class: "drawer-sales",
+                            small { class: "cap", "Vendas" }
+                            strong { "{brl(sales_total)}" }
+                            small { class: "muted", "{sales.len()} lançamento(s)" }
+                        }
+                    }
+                    div { class: "drawer-methods",
+                        for (l, v) in [("Pix", exp[1]), ("Débito", exp[2]), ("Crédito", exp[3])] {
+                            div { key: "{l}", small { class: "cap", "{l}" } b { "{brl(v)}" } }
+                        }
+                    }
+                    div { class: "drawer-actions",
+                        for (k, l, icon) in [("income", "Entrada", "add_card"), ("expense", "Despesa", "receipt_long"), ("withdrawal", "Sangria", "outbox"), ("deposit", "Suprimento", "move_to_inbox")] {
+                            button { key: "{k}", class: "secondary", onclick: move |_| moving.set(Some(k)), span { class: "icon", aria_hidden: "true", "{icon}" } "{l}" }
+                        }
+                        button { class: "close-btn", onclick: move |_| closing.set(true), span { class: "icon", aria_hidden: "true", "lock" } "Fechar caixa" }
+                    }
+                }
+                if let Some(k) = moving() {
+                    div { class: "modal-scrim", onclick: move |_| moving.set(None) }
+                    div { class: "sheet sheet-wrap", role: "dialog", aria_modal: "true", aria_label: "Novo lançamento",
+                        crate::financial::Moves { key: "{k}", initial: k.to_string(), on_done: move |_| { moving.set(None); state.restart(); } }
+                    }
+                }
                 div { class: "fin-cards",
                     div { class: "card fin-main",
                         small { class: "cap", "Saldo em Caixa" }
@@ -114,7 +153,8 @@ pub fn CashPanel() -> Element {
                         }
                     }
                 }
-                section { class: "card form",
+                if closing() { div { class: "modal-scrim", onclick: move |_| closing.set(false) } }
+                section { class: if closing() { "card form sheet" } else { "card form is-hidden" }, role: "dialog", aria_modal: "true", aria_label: "Fechar caixa",
                     h2 { "Fechar caixa" }
                     div { class: "close-grid",
                         span {} strong { "Esperado" } strong { "Contado" } strong { "Diferença" }

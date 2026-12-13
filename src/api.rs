@@ -828,7 +828,7 @@ pub async fn change_status(id: String, to: String) -> Result<(), ServerFnError> 
 #[cfg(feature = "server")]
 async fn open_flow(token: &str) -> Result<Option<OpenCash>, ServerFnError> {
     let rows: Vec<OpenCash> = json(req(Method::GET, "/rest/v1/cash_flows", Some(token))?.query(&[
-        ("select", "id,date,initial_amount,transactions(id,type,amount,description,payment_method,date)"),
+        ("select", "id,date,initial_amount,transactions(id,type,kind,amount,description,payment_method,date)"),
         ("status", "eq.OPEN"),
         ("order", "date.desc"),
         ("limit", "1"),

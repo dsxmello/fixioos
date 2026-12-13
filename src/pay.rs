@@ -148,6 +148,8 @@ pub struct CashTx {
     pub id: String,
     #[serde(rename = "type")]
     pub kind_type: String,
+    #[serde(default)]
+    pub kind: Option<String>,
     pub amount: f64,
     pub description: Option<String>,
     pub payment_method: Option<String>,
@@ -226,7 +228,7 @@ mod tests {
     #[test]
     fn esperado_no_caixa() {
         let tx = |t: &str, a: f64, m: &str| CashTx {
-            id: String::new(), kind_type: t.into(), amount: a, description: None, payment_method: Some(m.into()), date: None,
+            id: String::new(), kind_type: t.into(), kind: None, amount: a, description: None, payment_method: Some(m.into()), date: None,
         };
         let flow = OpenCash {
             id: String::new(), date: String::new(), initial_amount: Some(50.0),

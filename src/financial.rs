@@ -41,6 +41,10 @@ pub async fn add_movement(kind: String, amount: f64, description: String, method
     let (ty, net, desc, cat, pm) = match kind.as_str() {
         "withdrawal" => ("expense", 0.0, format!("Sangria: {}", description.trim()), "Sangria".to_string(), "cash".to_string()),
         "deposit" => ("income", 0.0, format!("Suprimento: {}", description.trim()), "Suprimento".to_string(), "cash".to_string()),
+        // Entrada avulsa (como no TS): receita com lucro igual ao valor; o banco chama de "sale"
+        "income" if METHODS.iter().any(|(m, _)| *m == method) => {
+            ("income", amount, description.trim().to_string(), if category.trim().is_empty() { "Venda".into() } else { category.trim().into() }, method)
+        }
         "expense" if METHODS.iter().any(|(m, _)| *m == method) => {
             ("expense", -amount, description.trim().to_string(), if category.trim().is_empty() { "Geral".into() } else { category.trim().into() }, method)
         }
@@ -49,8 +53,8 @@ pub async fn add_movement(kind: String, amount: f64, description: String, method
     let db = Db::new().await?;
     let flow = open_flow_id(&db).await?;
     db.insert::<serde_json::Value>("transactions", &json!({
-        "user_id": db.tenant().await?, "cash_flow_id": flow, "type": ty, "kind": kind, "amount": round2(amount),
-        "net_profit": net, "description": desc, "category": cat, "payment_method": pm,
+        "user_id": db.tenant().await?, "cash_flow_id": flow, "type": ty, "kind": if kind == "income" { "sale" } else { kind.as_str() }, "amount": round2(amount),
+        "net_profit": round2(net), "description": desc, "category": cat, "payment_method": pm,
     }))
     .await?;
     Ok(())
@@ -247,8 +251,8 @@ pub fn Financial() -> Element {
 }
 
 #[component]
-fn Moves() -> Element {
-    let mut kind = use_signal(|| "expense".to_string());
+pub fn Moves(#[props(default)] initial: Option<String>, on_done: Option<EventHandler<()>>) -> Element {
+    let mut kind = use_signal(|| initial.clone().unwrap_or_else(|| "expense".to_string()));
     let mut amount = use_signal(|| 0.0);
     let mut desc = use_signal(String::new);
     let mut category = use_signal(String::new);
@@ -262,6 +266,7 @@ fn Moves() -> Element {
             Ok(()) => {
                 amount.set(0.0);
                 desc.set(String::new());
+                if let Some(h) = on_done { h.call(()) }
                 Ok("Lançamento registrado no caixa.".into())
             }
             Err(e) => Err(crate::ui::clean_err(&e)),
@@ -271,12 +276,13 @@ fn Moves() -> Element {
     let hint = match kind().as_str() {
         "withdrawal" => "Dinheiro que sai da gaveta sem ser despesa (banco, cofre). Não conta como gasto.",
         "deposit" => "Dinheiro que entra na gaveta sem ser venda (reforço de troco). Não conta como faturamento.",
+        "income" => "Venda ou serviço recebido fora do PDV e da OS; entra no faturamento.",
         _ => "Gasto da loja pago agora; entra no caixa e no relatório.",
     };
     rsx! {
         form { class: "card form", onsubmit: submit,
             div { class: "chips", role: "radiogroup",
-                for (k, label) in [("expense", "Despesa"), ("withdrawal", "Sangria"), ("deposit", "Suprimento")] {
+                for (k, label) in [("income", "Entrada"), ("expense", "Despesa"), ("withdrawal", "Sangria"), ("deposit", "Suprimento")] {
                     button { r#type: "button", role: "radio", aria_checked: kind() == k, class: if kind() == k { "chip active" } else { "chip" },
                         onclick: move |_| kind.set(k.into()), "{label}" }
                 }
@@ -284,7 +290,7 @@ fn Moves() -> Element {
             p { class: "muted", "{hint}" }
             Money { label: "Valor", value: amount(), on_input: move |v| amount.set(v) }
             Field { label: if kind() == "expense" { "Descrição" } else { "Motivo" }, required: true, value: desc(), on_input: move |v| desc.set(v) }
-            if kind() == "expense" {
+            if kind() == "expense" || kind() == "income" {
                 div { class: "row",
                     Field { label: "Categoria", value: category(), on_input: move |v| category.set(v) }
                     label { "Forma"
