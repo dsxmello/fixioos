@@ -140,6 +140,23 @@ var up=function(){document.removeEventListener('pointerup',up);document.removeEv
 document.addEventListener('pointerup',up);document.addEventListener('pointercancel',up);
 },{passive:true});})();"#;
 
+/// Cards entram em cascata ao abrir uma página e quando os dados chegam logo depois
+/// (até 2,5 s), como o usePageReveal do TS. Só transform/opacity; nada fora da tela.
+pub const REVEAL_JS: &str = r#"(function(){if(window.__fxReveal)return;window.__fxReveal=1;
+var SEL='.card',step=0,last=0,opened=0,r=document.documentElement;
+function off(){return r.classList.contains('low-end')||matchMedia('(prefers-reduced-motion: reduce)').matches}
+function play(list){if(!list.length)return;var now=performance.now();if(now-last>120)step=0;last=now;var vb=innerHeight+40;
+list.filter(function(el){var b=el.getBoundingClientRect();return b.height>0&&b.top<vb&&b.bottom>0}).forEach(function(el){
+el.style.setProperty('--reveal-delay',Math.min(step++,10)*40+'ms');el.classList.add('reveal-in');
+el.addEventListener('animationend',function f(e){if(e.target!==el)return;el.classList.remove('reveal-in');el.style.removeProperty('--reveal-delay');el.removeEventListener('animationend',f)})})}
+function collect(n,out){var all=n.matches(SEL)?[n]:[];all=all.concat([].slice.call(n.querySelectorAll(SEL)));
+all.forEach(function(el){if(el.dataset.revealDone||out.length>=80)return;el.dataset.revealDone='1';
+if(el.closest('[role=dialog]'))return;var p=el.parentElement&&el.parentElement.closest('[data-reveal-done]');if(p)return;out.push(el)})}
+new MutationObserver(function(ms){if(off())return;var out=[],now=performance.now();
+ms.forEach(function(m){m.addedNodes.forEach(function(n){if(!(n instanceof HTMLElement))return;
+if(n.classList.contains('page-enter')){opened=now;step=0}
+if(now-opened<2500&&n.closest('.page-enter'))collect(n,out)})});play(out)}).observe(document.body,{childList:true,subtree:true});})();"#;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
     Hoje,
