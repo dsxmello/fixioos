@@ -353,7 +353,14 @@ pub async fn contract_stage(id: String, stage: String, data: std::collections::B
                     "invoice_url": g("invoice_url").filter(|u| u.starts_with("https://")),
                     "device_imei": g("device_imei"), "device_serial": g("device_serial") })
         }
-        "delivered" => json!({ "status": "delivered", "delivered_at": now, "delivered_to": g("delivered_to"), "delivery_notes": g("delivery_notes") }),
+        "delivered" => {
+            // Data e hora informadas (horário do aparelho); sem elas, agora
+            let when = match (g("delivered_at"), g("tz")) {
+                (Some(l), Some(tz)) => crate::ui::local_to_ts(l, tz).ok_or_else(|| fail("Data inválida."))?,
+                _ => now,
+            };
+            json!({ "status": "delivered", "delivered_at": when, "delivered_to": g("delivered_to"), "delivery_notes": g("delivery_notes") })
+        }
         "status" => {
             let s = g("status").unwrap_or_default();
             if !STATUS.iter().any(|(k, _)| *k == s) {
@@ -944,7 +951,12 @@ pub fn ContractView(id: String) -> Element {
                                     if !paid { " " button { class: "link", onclick: move |_| stage(("paid", Default::default())), "Confirmar pagamento" } } }
                                 li { class: if invoiced { "done" } else { "" }, "Nota fiscal"
                                     if let Some(n) = &c.invoice_number { " · NF {n}" }
-                                    " " button { class: "link", onclick: move |_| stage_open.set(Some("invoice")), if invoiced { "Alterar" } else { "Registrar" } } }
+                                    " " button { class: "link", onclick: move |_| stage_open.set(Some("invoice")), if invoiced { "Alterar" } else { "Registrar" } }
+                                    if invoiced && !c.f.buyer_phone.trim().is_empty() {
+                                        " " a { class: "link", target: "_blank", rel: "noopener noreferrer",
+                                            href: "https://wa.me/{crate::public::wa_phone(&c.f.buyer_phone)}?text={crate::public::url_encode(&invoice_message(&c))}",
+                                            "Enviar NF no WhatsApp" }
+                                    } }
                                 li { class: if delivered { "done" } else { "" }, "Entrega"
                                     if let Some(d) = &c.delivered_at { " · {short_dt(d)}" } else { " " button { class: "link", onclick: move |_| stage_open.set(Some("delivered")), "Registrar entrega" } } }
                             }
@@ -955,7 +967,9 @@ pub fn ContractView(id: String) -> Element {
                                             Field { label: l, value: form.read().get(k).cloned().unwrap_or_default(), on_input: move |v| { form.write().insert(k.into(), v); } }
                                         }
                                     } else {
-                                        Field { label: "Entregue para", value: form.read().get("delivered_to").cloned().unwrap_or_default(), on_input: move |v| { form.write().insert("delivered_to".into(), v); } }
+                                        Field { label: "Data e hora", kind: "datetime-local", value: form.read().get("delivered_at").cloned().unwrap_or_else(|| crate::ui::now_local().replace(' ', "T")),
+                                            on_input: move |v| { form.write().insert("delivered_at".into(), v); form.write().insert("tz".into(), crate::ui::tz_offset()); } }
+                                        Field { label: "Recebido por", value: form.read().get("delivered_to").cloned().unwrap_or_default(), on_input: move |v| { form.write().insert("delivered_to".into(), v); } }
                                         Area { label: "Observações", value: form.read().get("delivery_notes").cloned().unwrap_or_default(), on_input: move |v| { form.write().insert("delivery_notes".into(), v); } }
                                     }
                                     div { class: "actions",
@@ -1118,5 +1132,29 @@ mod tests {
         assert!(f.validate(false).is_ok() && f.validate(true).is_err());
         f.cancellation_fee_percent = 150.0;
         assert!(f.validate(false).is_err());
+    }
+}
+
+/// Mensagem da nota fiscal para o cliente (mesmas linhas do TS).
+pub fn invoice_message(c: &Contract) -> String {
+    let first = c.f.buyer_name.split_whitespace().next().unwrap_or_default();
+    let mut lines = vec![format!("Olá, {first}! Segue a nota fiscal do seu {} {}.", c.f.device_model, c.f.device_storage).replace("  ", " ").replace(" .", ".")];
+    if let Some(n) = &c.invoice_number { lines.push(format!("NF nº {n}")); }
+    if let Some(i) = &c.device_imei { lines.push(format!("IMEI: {i}")); }
+    if let Some(s) = &c.device_serial { lines.push(format!("Nº de série: {s}")); }
+    if let Some(u) = c.invoice_url.as_ref().filter(|u| u.starts_with("https://")) { lines.push(format!("\n{u}")); }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod invoice_tests {
+    use super::*;
+    #[test]
+    fn mensagem_da_nf() {
+        let mut c = Contract { invoice_number: Some("123".into()), device_imei: Some("3500".into()), ..Default::default() };
+        c.f.buyer_name = "Ana Souza".into();
+        c.f.device_model = "iPhone 13".into();
+        c.f.device_storage = "128GB".into();
+        assert_eq!(invoice_message(&c), "Olá, Ana! Segue a nota fiscal do seu iPhone 13 128GB.\nNF nº 123\nIMEI: 3500");
     }
 }
