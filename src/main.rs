@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod cash;
 mod contacts;
+mod contracts;
 mod dashboard;
 mod financial;
 mod flow;
@@ -26,6 +27,7 @@ use inventory::{Inventory, Services};
 use pdv::Pdv;
 use notices::{Agenda, Notices};
 use public::Tracking;
+use contracts::{ContractClientForm, ContractEdit, ContractNew, ContractPublic, ContractView, Contracts};
 use auth::{AuthCallback, ResetPassword};
 use settings::SettingsPage;
 use os::{OsDetail, OsEdit, OsList, OsNew};
@@ -43,6 +45,12 @@ pub enum Route {
     AuthCallback {},
     #[route("/reset-password")]
     ResetPassword {},
+    #[route("/contrato/:token")]
+    ContractPublic { token: String },
+    #[route("/formulario/:token")]
+    ContractClientForm { token: String },
+    // Links antigos do app TS
+    #[redirect("/form/:token", |token: String| Route::ContractClientForm { token })]
     #[layout(Authed)]
     #[route("/painel")]
     Dashboard {},
@@ -80,6 +88,14 @@ pub enum Route {
     Agenda {},
     #[route("/configuracoes")]
     SettingsPage {},
+    #[route("/contracts")]
+    Contracts {},
+    #[route("/contracts/new")]
+    ContractNew {},
+    #[route("/contracts/:id")]
+    ContractView { id: String },
+    #[route("/contracts/:id/edit")]
+    ContractEdit { id: String },
 }
 
 fn main() {
@@ -185,6 +201,7 @@ fn Authed() -> Element {
                     Link { to: Route::Financial {}, "Financeiro" }
                     Link { to: Route::Notices {}, "Avisos" }
                     Link { to: Route::Agenda {}, "Agenda" }
+                    Link { to: Route::Contracts {}, "Contratos" }
                     Link { to: Route::SettingsPage {}, "Configurações" }
                     Link { to: Route::Clients {}, "Clientes" }
                     Link { to: Route::Inventory {}, "Estoque" }
