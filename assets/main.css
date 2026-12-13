@@ -139,3 +139,7 @@ label.upload:focus-within { outline: 2px solid var(--accent, #3b82f6); }
 .table-wrap { overflow-x: auto; }
 .table-wrap table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .table-wrap th, .table-wrap td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #8883; }
+.pre { white-space: pre-wrap; }
+.chat .msg { padding: 8px 12px; border-radius: 12px; background: #8881; margin: 6px 0; }
+.chat .msg.me { background: #3b82f622; margin-left: 15%; }
+details.card summary { cursor: pointer; font-weight: 600; }

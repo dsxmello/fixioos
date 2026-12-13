@@ -105,6 +105,7 @@ pub fn OsNew() -> Element {
                 h1 { "Nova OS" }
                 Link { to: Route::OsList {}, "Voltar" }
             }
+            crate::ai::AiFill { on_fill: move |n: NewOs| os.set(n) }
             form { class: "card form", onsubmit: submit,
                 fieldset {
                     legend { "Cliente" }
@@ -335,6 +336,7 @@ pub fn OsDetail(id: String) -> Element {
                                 crate::photos::PhotoUpload { id: os.id.clone(), token: None, count: f.photos.as_ref().map_or(0, Vec::len), on_done: move |_| detail.restart() }
                                 if let Some(tk) = &os.public_token { crate::photos::OsLinks { token: tk.clone() } }
                             }
+                            crate::ai::OsTextTool { id: os.id.clone() }
                         }
                         section { class: "card",
                             h2 { "Peças e serviços" }

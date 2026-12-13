@@ -1,4 +1,5 @@
 mod admin;
+mod ai;
 mod api;
 mod auth;
 mod cash;
@@ -34,6 +35,7 @@ use public::Tracking;
 use photos::QuickUpload;
 use contracts::{ContractClientForm, ContractEdit, ContractNew, ContractPublic, ContractView, Contracts};
 use admin::Admin;
+use ai::Assistant;
 use auth::{AuthCallback, ResetPassword};
 use settings::SettingsPage;
 use storefront::{OnlineStore, Store, StoreProduct};
@@ -108,6 +110,8 @@ pub enum Route {
     OnlineStore {},
     #[route("/admin")]
     Admin {},
+    #[route("/assistente")]
+    Assistant {},
     #[route("/contracts/new")]
     ContractNew {},
     #[route("/contracts/:id")]
@@ -229,6 +233,7 @@ fn Authed() -> Element {
                     Link { to: Route::Agenda {}, "Agenda" }
                     Link { to: Route::Contracts {}, "Contratos" }
                     Link { to: Route::OnlineStore {}, "Loja online" }
+                    Link { to: Route::Assistant {}, "Assistente IA" }
                     Link { to: Route::SettingsPage {}, "Configurações" }
                     Link { to: Route::Clients {}, "Clientes" }
                     Link { to: Route::Inventory {}, "Estoque" }
