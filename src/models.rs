@@ -215,6 +215,13 @@ pub struct NewOs {
     /// Orçamento rápido: nasce como "Orçado", aguardando aprovação do cliente.
     #[serde(default)]
     pub as_quote: bool,
+    /// Prazo, garantia e mensagem do link (orçamento rápido do TS).
+    #[serde(default)]
+    pub estimated_time: String,
+    #[serde(default)]
+    pub warranty: String,
+    #[serde(default)]
+    pub public_notes: String,
 }
 
 impl NewOs {
@@ -235,6 +242,9 @@ impl NewOs {
         opt_text(&self.device_imei, "IMEI", 40)?;
         opt_text(&self.device_color, "Cor", 60)?;
         opt_text(&self.accessories, "Acessórios", 500)?;
+        opt_text(&self.estimated_time, "Prazo", 100)?;
+        opt_text(&self.warranty, "Garantia", 100)?;
+        opt_text(&self.public_notes, "Mensagem", 2000)?;
         validate_items(&self.items)?;
         if !money_ok(self.manual_price) {
             return Err("Valor inválido.".into());

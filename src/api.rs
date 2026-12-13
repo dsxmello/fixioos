@@ -665,6 +665,9 @@ pub async fn create_service_order(os: NewOs) -> Result<String, ServerFnError> {
                 "total_labor": 0,
                 "total_price": os.total_price(),
                 "approved_by_client": false,
+                "estimated_time": none_if_empty(&os.estimated_time),
+                "warranty": none_if_empty(&os.warranty),
+                "public_notes": none_if_empty(&os.public_notes),
                 // Token do link público de acompanhamento: aleatório criptográfico (o TS usava Math.random).
                 "public_token": uuid::Uuid::new_v4().simple().to_string(),
             })),

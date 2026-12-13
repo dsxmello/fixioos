@@ -58,6 +58,9 @@ pub fn Quotes() -> Element {
     let base = use_resource(api::public_url);
     let nav = navigator();
     let mut new = use_signal(|| None::<NewOs>);
+    // Peça a encomendar junto com o orçamento: (precisa, descrição, custo, fornecedor)
+    let mut part = use_signal(|| (false, String::new(), 0.0f64, None::<String>));
+    let suppliers = use_resource(|| crate::contacts::list_contacts("SUPPLIER".into()));
     let mut error = use_signal(|| None::<String>);
     let mut search = use_signal(String::new);
 
@@ -70,7 +73,17 @@ pub fn Quotes() -> Element {
             return;
         }
         match api::create_service_order(os).await {
-            Ok(id) => { nav.push(Route::OsDetail { id }); }
+            Ok(id) => {
+                let (needs, desc, cost, sup) = part();
+                if needs && !desc.trim().is_empty() {
+                    if let Err(e) = create_part(desc, 1, cost, sup, Some(id.clone())).await {
+                        // O orçamento já existe: avisa e segue para ele
+                        document::eval(&format!("alert({});", serde_json::to_string(&format!("Orçamento criado, mas a peça não foi para Encomendas: {}. Adicione por lá.", crate::ui::clean_err(&e))).unwrap_or_default()));
+                    }
+                }
+                part.set((false, String::new(), 0.0, None));
+                nav.push(Route::OsDetail { id });
+            }
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
@@ -92,10 +105,41 @@ pub fn Quotes() -> Element {
                         Field { label: "Cliente *", required: true, value: os.client_name.clone(), on_input: move |v| new.write().as_mut().unwrap().client_name = v }
                         Field { label: "WhatsApp", kind: "tel", value: os.client_phone.clone(), on_input: move |v| new.write().as_mut().unwrap().client_phone = v }
                     }
-                    Field { label: "Aparelho *", required: true, value: os.device_model.clone(), on_input: move |v| new.write().as_mut().unwrap().device_model = v }
-                    Area { label: "Defeito *", value: os.defect_reported.clone(), on_input: move |v| new.write().as_mut().unwrap().defect_reported = v }
-                    Money { label: "Valor do orçamento", value: os.manual_price, on_input: move |v| new.write().as_mut().unwrap().manual_price = v }
+                    Field { label: "Aparelho / Modelo *", required: true, value: os.device_model.clone(), on_input: move |v| new.write().as_mut().unwrap().device_model = v }
+                    Money { label: "Valor para o cliente (R$)", value: os.manual_price, on_input: move |v| new.write().as_mut().unwrap().manual_price = v }
                     crate::calc::PriceCalc { on_apply: move |v| new.write().as_mut().unwrap().manual_price = v }
+                    Area { label: "Defeito / serviço *", value: os.defect_reported.clone(), on_input: move |v| new.write().as_mut().unwrap().defect_reported = v }
+                    div { class: "part-box",
+                        label { class: "check",
+                            input { r#type: "checkbox", checked: part().0,
+                                onchange: { let dev = os.device_model.clone(); move |e: FormEvent| { let mut p = part.write(); p.0 = e.checked(); if p.1.is_empty() && !dev.is_empty() { p.1 = format!("Tela {dev}"); } } } }
+                            span { strong { "Precisa encomendar peça" } br {} small { class: "muted", "A peça vai para Encomendas → A pedir. O cliente não vê." } }
+                        }
+                        if part().0 {
+                            div { class: "row",
+                                Field { label: "Peça", value: part().1, on_input: move |v| part.write().1 = v }
+                                Money { label: "Quanto você paga (R$)", value: part().2, on_input: move |v| part.write().2 = v }
+                            }
+                            label { "Fornecedor"
+                                select { onchange: move |e| part.write().3 = Some(e.value()).filter(|v| !v.is_empty()),
+                                    option { value: "", "Escolher depois" }
+                                    if let Some(Ok(list)) = &*suppliers.read() {
+                                        for s in list.iter() { option { key: "{s.id}", value: "{s.id}", "{s.name}" } }
+                                    }
+                                }
+                            }
+                            if os.manual_price > 0.0 && part().2 > 0.0 {
+                                p { class: "small muted",
+                                    "Cliente paga {brl(os.manual_price)} · peça {brl(part().2)} · "
+                                    span { class: if os.manual_price - part().2 >= 0.0 { "pos" } else { "neg" }, "sobra {brl(os.manual_price - part().2)}" } }
+                            }
+                        }
+                    }
+                    div { class: "row",
+                        Field { label: "Prazo Estimado - Opcional", value: os.estimated_time.clone(), on_input: move |v| new.write().as_mut().unwrap().estimated_time = v }
+                        Field { label: "Garantia - Opcional", value: os.warranty.clone(), on_input: move |v| new.write().as_mut().unwrap().warranty = v }
+                    }
+                    Area { label: "Mensagem para o cliente - Opcional", value: os.public_notes.clone(), on_input: move |v| new.write().as_mut().unwrap().public_notes = v }
                     ErrorMsg { error: error() }
                     div { class: "actions",
                         button { r#type: "submit", "Criar orçamento" }
@@ -336,17 +380,17 @@ pub async fn update_part(id: String, status: String, supplier_id: Option<String>
 }
 
 #[server]
-pub async fn create_part(description: String, quantity: i64, unit_cost: f64, supplier_id: Option<String>) -> Result<(), ServerFnError> {
+pub async fn create_part(description: String, quantity: i64, unit_cost: f64, supplier_id: Option<String>, os_id: Option<String>) -> Result<(), ServerFnError> {
     use crate::api::{db::*, sb::fail};
     if description.trim().is_empty() || !text_ok(&description, 200) || !(1..=10_000).contains(&quantity) || !money_ok(unit_cost) {
         return Err(fail("Preencha a peça, quantidade e custo."));
     }
-    if let Some(s) = &supplier_id {
-        check_id(s)?;
+    for id in supplier_id.iter().chain(os_id.iter()) {
+        check_id(id)?;
     }
     let db = Db::new().await?;
     db.insert::<serde_json::Value>("part_orders", &serde_json::json!({
-        "user_id": db.tenant().await?, "description": description.trim(), "quantity": quantity,
+        "user_id": db.tenant().await?, "os_id": os_id, "description": description.trim(), "quantity": quantity,
         "unit_cost": unit_cost, "supplier_id": supplier_id, "status": "requested",
     }))
     .await?;
@@ -418,7 +462,7 @@ pub fn Parts() -> Element {
         e.prevent_default();
         if desc().trim().is_empty() || busy() { return; }
         busy.set(true);
-        match create_part(desc(), 1, cost(), None).await {
+        match create_part(desc(), 1, cost(), None, None).await {
             Ok(()) => { desc.set(String::new()); cost.set(0.0); list.restart(); }
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
