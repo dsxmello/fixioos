@@ -639,7 +639,7 @@ fn AlertsTab() -> Element {
         section { class: "card form",
             h2 { "Horário Silencioso & Tipos de Aviso" }
             match (&*data.read(), a) {
-                (None, _) => rsx! { crate::ui::Loading {} },
+                (None, _) => rsx! { crate::ui::Loading { compact: true } },
                 (Some(Err(e)), _) => rsx! { p { class: "error", "{crate::ui::clean_err(e)}" } },
                 (_, None) => rsx! { p { class: "muted", "Crie a loja online (Configurações › Loja Online) para configurar os avisos." } },
                 (_, Some(a)) => {

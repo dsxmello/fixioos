@@ -49,11 +49,12 @@ pub fn Number(label: String, value: i64, on_input: EventHandler<i64>) -> Element
 
 /// Carregando: blocos no formato do conteúdo (skeleton), como no TS.
 #[component]
-pub fn Loading() -> Element {
+pub fn Loading(#[props(default)] compact: bool) -> Element {
     rsx! {
         div { class: "loading-sk", role: "status", aria_busy: "true",
             span { class: "visually-hidden", "Carregando…" }
-            div { class: "card skeleton", aria_hidden: "true" }
+            // Dentro de um card ou formulário: um bloco baixo só
+            if !compact { div { class: "card skeleton", aria_hidden: "true" } }
             div { class: "card skeleton short", aria_hidden: "true" }
         }
     }
@@ -326,5 +327,21 @@ mod qr_tests {
         let s = super::qr_svg("https://exemplo.test/store/loja-exemplo", 120);
         assert!(s.contains("<svg") && s.contains("</svg>"));
         assert!(!s.contains("exemplo.test")); // o link não aparece como texto no SVG
+    }
+}
+
+#[cfg(all(test, feature = "server"))]
+mod loading_tests {
+    use super::*;
+    #[test]
+    fn skeleton_normal_e_compacto() {
+        let count = |compact: bool| {
+            let mut dom = VirtualDom::new_with_props(Loading, LoadingProps { compact });
+            dom.rebuild_in_place();
+            let html = dioxus::ssr::render(&dom);
+            assert!(html.contains("Carregando…") && html.contains("role=\"status\""));
+            html.matches("card skeleton").count()
+        };
+        assert_eq!((count(false), count(true)), (2, 1));
     }
 }
