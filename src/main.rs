@@ -2,6 +2,7 @@ mod admin;
 mod ai;
 mod api;
 mod auth;
+mod calc;
 mod cash;
 mod contacts;
 mod contracts;

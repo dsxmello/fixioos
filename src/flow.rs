@@ -95,6 +95,7 @@ pub fn Quotes() -> Element {
                     Field { label: "Aparelho *", required: true, value: os.device_model.clone(), on_input: move |v| new.write().as_mut().unwrap().device_model = v }
                     Area { label: "Defeito *", value: os.defect_reported.clone(), on_input: move |v| new.write().as_mut().unwrap().defect_reported = v }
                     Money { label: "Valor do orçamento", value: os.manual_price, on_input: move |v| new.write().as_mut().unwrap().manual_price = v }
+                    crate::calc::PriceCalc { on_apply: move |v| new.write().as_mut().unwrap().manual_price = v }
                     ErrorMsg { error: error() }
                     div { class: "actions",
                         button { r#type: "submit", "Criar orçamento" }

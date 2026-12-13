@@ -603,3 +603,15 @@ button.block { width: 100%; }
 .chip .icon { font-size: 18px; vertical-align: -4px; }
 .icon.sev { border-left: 0; }
 .draft-banner { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 6%, var(--card)); animation: item-in .35s var(--ease-dec); }
+/* --- Calculadora de preço (igual ao TypeScript) --- */
+.sheet.calc { width: min(760px, 96vw); }
+.calc-grid { display: grid; gap: 20px; grid-template-columns: 1fr 1fr; }
+.calc-inputs, .calc-out { display: grid; gap: 12px; align-content: start; }
+.calc-price { border-radius: 16px; padding: 16px; display: grid; gap: 4px; background: color-mix(in srgb, var(--accent) 7%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 15%, transparent); }
+.calc-price > strong { font-size: 2.3rem; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1; }
+.calc-card { margin-top: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--accent) 15%, transparent); }
+.calc-card b { font-size: 1.1rem; }
+.calc-profit { border-radius: 16px; padding: 12px 16px; color: #047857; background: color-mix(in srgb, #10b981 10%, transparent); border: 1px solid color-mix(in srgb, #10b981 20%, transparent); font-size: .8rem; font-weight: 600; }
+html.dark .calc-profit { color: #34d399; }
+.calc-profit b { font-size: 1.1rem; }
+@media (max-width: 640px) { .calc-grid { grid-template-columns: 1fr; } }

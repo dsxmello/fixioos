@@ -194,6 +194,7 @@ pub fn OsNew() -> Element {
                                 value: "{os.read().manual_price}",
                                 oninput: move |e| os.write().manual_price = parse_money(&e.value()) }
                         }
+                        crate::calc::PriceCalc { on_apply: move |v| os.write().manual_price = v }
                     }
                     p { class: "total", "Total: {brl(os.read().total_price())}" }
                 }
