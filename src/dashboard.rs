@@ -1,6 +1,6 @@
 //! Painel: OS por status, faturamento do dia e do mês, caixa, estoque baixo e atividades.
 use crate::financial::{Tx, summarize};
-use crate::models::{STATUSES, brl, date_br};
+use crate::models::{brl, date_br};
 use crate::ui::*;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -58,7 +58,7 @@ pub async fn dashboard(today: String, tz: String) -> Result<Summary, ServerFnErr
     );
     let os = os?;
     let month = month?;
-    let os_by_status = STATUSES.iter().map(|s| (s.to_string(), os.iter().filter(|o| o.status == *s).count())).filter(|(_, n)| *n > 0).collect();
+    let os_by_status = crate::models::STATUSES.iter().map(|s| (s.to_string(), os.iter().filter(|o| o.status == *s).count())).filter(|(_, n)| *n > 0).collect();
     Ok(Summary {
         os_by_status,
         today: today_tx?,

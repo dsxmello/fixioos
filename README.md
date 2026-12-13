@@ -8,6 +8,8 @@ O banco continua sendo o Postgres do Supabase; o acesso usa o token do usuário,
 - O cliente (navegador/desktop) nunca recebe as chaves do Supabase nem os tokens: a sessão fica num cookie `HttpOnly; Secure; SameSite=Strict`, renovado pelo servidor antes de expirar. "Sair" revoga a sessão no Supabase.
 - No desktop o cookie fica só na memória do app: fechar o app encerra a sessão.
 - Erros de login são genéricos (não revelam se o e-mail existe).
+- `SUPABASE_SERVICE_ROLE_KEY` (opcional) só é usada para criar login de funcionário e trocar a senha dele; todo o resto usa o token do usuário.
+- A página pública de acompanhamento (`/tracking/:token`) só envia ao navegador o que o cliente pode ver (sem senha do aparelho nem documentos).
 
 ## Preparar o ambiente
 ```sh
@@ -27,11 +29,17 @@ cargo test --features server   # testes
 Desktop apontando para um servidor publicado: `FIXIOOS_SERVER_URL=https://seu-servidor dx bundle --platform desktop`.
 
 ## Status da migração
-- [x] Login, sessão persistente segura e logout
-- [x] Ordens de serviço: lista (busca, filtro, paginação), nova OS com itens, detalhe, histórico e troca de status
-- [x] Caixa: abrir (com ajuste de abertura), lançamentos, esperado por forma e fechamento com conferência (RPC `close_cash_flow`)
-- [x] Entrega da OS: várias formas de pagamento, taxa da maquininha repassada ou não, parcelas, cashback (resgate e acúmulo) e fiado; valores recalculados no servidor
-- [x] OS: edição completa (cliente, aparelho, senha PIN/padrão, checklist, laudo, itens com situação de compra, técnico, prazo, garantia, observações, remover fotos), re-orçamento automático e lucro dos lançamentos recalculado
-- [ ] OS: upload de fotos, impressão, link público de acompanhamento
-- [ ] Caixa: sangria/suprimento, resumo de fechamento
-- [ ] Demais módulos (PDV, financeiro, contratos, estoque, loja, cobrança, push, IA)
+- [x] Login (e-mail/senha e Google), recuperação de senha, sessão persistente segura e logout
+- [x] Painel do dia
+- [x] Ordens de serviço: lista, nova OS, detalhe, histórico, status, edição completa, re-orçamento, entrega com pagamento, impressão
+- [x] Acompanhamento público e aprovação do orçamento pelo cliente
+- [x] Orçamentos (com envio por WhatsApp), mesa de reparo, encomendas de peças (com pagamento ao fornecedor)
+- [x] Caixa (abrir, conferir, fechar) e PDV com cashback
+- [x] Financeiro: sangria/suprimento/despesa, despesas fixas, caixas fechados, relatório por período
+- [x] Clientes, fornecedores, estoque e serviços
+- [x] Avisos, agenda
+- [x] Configurações: dados da loja, cashback, taxas da maquininha, equipe e troca de loja
+- [ ] Contratos (cadastro, formulário e assinatura pelo cliente)
+- [ ] Loja online / vitrine pública, compatibilidade de peças
+- [ ] Cobrança da assinatura (Mercado Pago) e painel admin
+- [ ] Upload de fotos da OS, notificações push, IA, cron de avisos, onboarding

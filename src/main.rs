@@ -1,4 +1,5 @@
 mod api;
+mod auth;
 mod cash;
 mod contacts;
 mod dashboard;
@@ -25,6 +26,7 @@ use inventory::{Inventory, Services};
 use pdv::Pdv;
 use notices::{Agenda, Notices};
 use public::Tracking;
+use auth::{AuthCallback, ResetPassword};
 use settings::SettingsPage;
 use os::{OsDetail, OsEdit, OsList, OsNew};
 
@@ -37,6 +39,10 @@ pub enum Route {
     // Mesmo caminho do app TS: links já enviados aos clientes continuam valendo
     #[route("/tracking/:token")]
     Tracking { token: String },
+    #[route("/auth/callback")]
+    AuthCallback {},
+    #[route("/reset-password")]
+    ResetPassword {},
     #[layout(Authed)]
     #[route("/painel")]
     Dashboard {},
@@ -114,6 +120,20 @@ fn Login() -> Element {
         }
         busy.set(false);
     };
+    let mut info = use_signal(|| None::<String>);
+    let google = move |_| async move {
+        match auth::google_url().await {
+            // Sai do app para o Google; volta em /auth/callback
+            Ok(url) => { let _ = document::eval(&format!("window.location.href = {};", serde_json::to_string(&url).unwrap_or_default())); }
+            Err(e) => error.set(Some(e.to_string())),
+        }
+    };
+    let forgot = move |_| async move {
+        match auth::request_reset(email()).await {
+            Ok(()) => info.set(Some("Se o e-mail estiver cadastrado, enviamos o link de recuperação.".into())),
+            Err(e) => error.set(Some(e.to_string())),
+        }
+    };
 
     rsx! {
         main { class: "login",
@@ -131,6 +151,9 @@ fn Login() -> Element {
                     p { class: "error", role: "alert", "{msg}" }
                 }
                 button { r#type: "submit", disabled: busy(), if busy() { "Entrando…" } else { "Entrar" } }
+                button { r#type: "button", class: "secondary", onclick: google, "Entrar com Google" }
+                button { r#type: "button", class: "link", onclick: forgot, "Esqueci minha senha" }
+                if let Some(msg) = info() { p { class: "ok", role: "status", "{msg}" } }
             }
         }
     }

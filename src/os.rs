@@ -4,6 +4,7 @@ use crate::models::*;
 use crate::pay::*;
 use crate::pdv::PaymentLines;
 use crate::Route;
+use crate::ui::parse_money;
 use dioxus::prelude::*;
 
 #[component]
@@ -298,7 +299,9 @@ pub fn OsDetail(id: String) -> Element {
                             }
                             p { class: "muted",
                                 "Aberta em {date_br(&os.created_at)} · "
-                                Link { to: Route::OsEdit { id: os.id.clone() }, "Editar" }
+                                Link { class: "no-print", to: Route::OsEdit { id: os.id.clone() }, "Editar" }
+                                " · "
+                                button { class: "link no-print", onclick: move |_| { document::eval("window.print()"); }, "Imprimir" }
                             }
                             dl { class: "facts",
                                 dt { "Cliente" } dd { "{f.client_name}" }
@@ -651,7 +654,3 @@ fn Delivery(id: String, on_done: EventHandler<()>) -> Element {
     }
 }
 
-/// Aceita "12,50" e "12.50".
-fn parse_money(s: &str) -> f64 {
-    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
-}

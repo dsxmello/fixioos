@@ -323,14 +323,6 @@ pub(crate) mod db {
             send(req(Method::POST, &format!("/rest/v1/rpc/{name}"), Some(&self.token))?.json(args)).await?;
             Ok(())
         }
-
-        /// Atividade no feed da loja; falha não interrompe a operação (igual ao TS).
-        pub async fn activity(&self, kind: &str, title: &str, description: &str, metadata: Value) {
-            if let Ok(tenant) = self.tenant().await {
-                let body = json!({ "user_id": tenant, "type": kind, "title": title, "description": description, "metadata": metadata });
-                let _ = self.insert::<Value>("activities", &body).await;
-            }
-        }
     }
 
     pub fn check_id(id: &str) -> Result<(), ServerFnError> {

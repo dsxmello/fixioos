@@ -113,3 +113,9 @@ a.btn { display: inline-block; text-align: center; }
 .sev-urgent { border-left: 4px solid var(--err); }
 .sev-warning { border-left: 4px solid #f9a825; }
 .fees { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+@media print {
+  .topbar, .no-print, button, select, .chips, form { display: none !important; }
+  body { background: #fff; color: #000; }
+  .card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
+  .page { max-width: none; padding: 0; }
+}
