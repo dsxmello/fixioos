@@ -164,3 +164,41 @@ mod tests {
         assert_eq!(parse_money("x"), 0.0);
     }
 }
+
+/// Instante atual + `secs`, em ISO-8601 UTC (para gravar no banco).
+pub fn utc_iso_in(secs: i64) -> String {
+    let t = js_now_utc_secs() as i64 + secs;
+    let (y, m, d) = civil_from_days(t.div_euclid(86_400));
+    let s = t.rem_euclid(86_400);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s % 3600 / 60, s % 60)
+}
+
+fn js_now_utc_secs() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        (js_sys::Date::now() / 1000.0) as u64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    }
+}
+
+/// "AAAA-MM-DDTHH:MM" (input datetime-local) + fuso -> timestamp aceito pelo banco.
+pub fn local_to_ts(local: &str, tz: &str) -> Option<String> {
+    let (date, time) = local.split_once('T')?;
+    let (h, m) = time.get(..5)?.split_once(':')?;
+    let ok = days_from_civil(date).is_some()
+        && h.parse::<u8>().is_ok_and(|h| h < 24)
+        && m.parse::<u8>().is_ok_and(|m| m < 60)
+        && day_range(date, date, tz).is_some();
+    ok.then(|| format!("{date}T{h}:{m}:00{tz}"))
+}
+
+/// "2025-12-13T15:30:00+00:00" -> "13/12 15:30" (hora como gravada).
+pub fn short_dt(ts: &str) -> String {
+    match (ts.get(5..7), ts.get(8..10), ts.get(11..16)) {
+        (Some(m), Some(d), Some(t)) => format!("{d}/{m} {t}"),
+        _ => ts.to_string(),
+    }
+}

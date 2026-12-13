@@ -110,3 +110,6 @@ a.btn { display: inline-block; text-align: center; }
 .column select { width: 100%; padding: 6px; margin-top: 6px; }
 .os-list.single { grid-template-columns: 1fr; }
 .sticky-bottom { position: sticky; bottom: 8px; align-items: center; }
+.sev-urgent { border-left: 4px solid var(--err); }
+.sev-warning { border-left: 4px solid #f9a825; }
+.fees { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }

@@ -28,6 +28,17 @@ pub(crate) mod sb {
             .bearer_auth(token.unwrap_or(&key)))
     }
 
+    /// Requisição com a service_role (só para o que o Supabase exige: criar login, trocar senha).
+    /// Nunca usar para ler/gravar dados da loja: isso ignoraria o RLS.
+    pub fn admin_req(method: Method, path: &str) -> Result<RequestBuilder, ServerFnError> {
+        let url = std::env::var("SUPABASE_URL").map_err(|_| fail("Servidor sem SUPABASE_URL"))?;
+        let key = std::env::var("SUPABASE_SERVICE_ROLE_KEY")
+            .ok()
+            .filter(|k| !k.is_empty())
+            .ok_or_else(|| fail("Equipe não configurada no servidor (SUPABASE_SERVICE_ROLE_KEY)."))?;
+        Ok(HTTP.request(method, format!("{}{path}", url.trim_end_matches('/'))).header("apikey", &key).bearer_auth(&key))
+    }
+
     pub async fn send(rb: RequestBuilder) -> Result<Response, ServerFnError> {
         let res = rb.send().await.map_err(|_| fail("Falha ao conectar no servidor."))?;
         if res.status().is_success() {
@@ -283,6 +294,15 @@ pub(crate) mod db {
             check_id(id)?;
             send(req(Method::PATCH, &format!("/rest/v1/{table}"), Some(&self.token))?
                 .query(&[("id", format!("eq.{id}"))])
+                .json(body))
+            .await?;
+            Ok(())
+        }
+
+        /// PATCH filtrando por uma coluna qualquer (ex.: profiles.user_id).
+        pub async fn patch_by(&self, table: &str, column: &str, value: &str, body: &Value) -> Result<(), ServerFnError> {
+            send(req(Method::PATCH, &format!("/rest/v1/{table}"), Some(&self.token))?
+                .query(&[(column, format!("eq.{value}"))])
                 .json(body))
             .await?;
             Ok(())

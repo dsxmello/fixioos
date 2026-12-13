@@ -7,11 +7,13 @@ mod flow;
 mod inventory;
 mod ui;
 mod models;
+mod notices;
 mod os;
 #[cfg_attr(not(feature = "server"), allow(dead_code))] // parte das regras só roda no servidor
 mod pay;
 mod pdv;
 mod public;
+mod settings;
 
 use dioxus::prelude::*;
 use cash::Cash;
@@ -21,7 +23,9 @@ use financial::Financial;
 use flow::{Board, Parts, Quotes};
 use inventory::{Inventory, Services};
 use pdv::Pdv;
+use notices::{Agenda, Notices};
 use public::Tracking;
+use settings::SettingsPage;
 use os::{OsDetail, OsEdit, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
@@ -64,6 +68,12 @@ pub enum Route {
     Board {},
     #[route("/encomendas")]
     Parts {},
+    #[route("/avisos")]
+    Notices {},
+    #[route("/agenda")]
+    Agenda {},
+    #[route("/configuracoes")]
+    SettingsPage {},
 }
 
 fn main() {
@@ -149,6 +159,9 @@ fn Authed() -> Element {
                     Link { to: Route::Pdv {}, "PDV" }
                     Link { to: Route::Cash {}, "Caixa" }
                     Link { to: Route::Financial {}, "Financeiro" }
+                    Link { to: Route::Notices {}, "Avisos" }
+                    Link { to: Route::Agenda {}, "Agenda" }
+                    Link { to: Route::SettingsPage {}, "Configurações" }
                     Link { to: Route::Clients {}, "Clientes" }
                     Link { to: Route::Inventory {}, "Estoque" }
                 }
