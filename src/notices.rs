@@ -179,6 +179,25 @@ pub async fn delete_event(id: String) -> Result<(), ServerFnError> {
     crate::api::db::Db::new().await?.delete("calendar_events", &id).await
 }
 
+const MONTHS: [&str; 12] = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+
+/// Células da grade do mês, começando no domingo: None preenche antes do dia 1.
+pub fn month_cells(month: &str) -> Vec<Option<String>> {
+    let Some(first) = days_from_civil(&format!("{month}-01")) else { return vec![] };
+    let lead = (first + 4).rem_euclid(7) as usize; // 1970-01-01 foi quinta
+    let mut out = vec![None; lead];
+    let mut d = first;
+    while iso_date(d).starts_with(month) {
+        out.push(Some(iso_date(d)));
+        d += 1;
+    }
+    out
+}
+
+fn event_color(kind: Option<&str>) -> &'static str {
+    match kind { Some("pickup") => "#10b981", Some("parts") => "#f59e0b", _ => "#6366f1" }
+}
+
 fn shift_month(month: &str, delta: i64) -> String {
     let d = days_from_civil(&format!("{month}-01")).unwrap_or(0) + if delta > 0 { 32 } else { -1 };
     let (y, m, _) = civil_from_days(d);
@@ -208,14 +227,33 @@ pub fn Agenda() -> Element {
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
+    let tz = tz_offset();
+    let today = today_iso();
+    let mut selected = use_signal(|| None::<String>);
+    let mi = month().get(5..7).and_then(|m| m.parse::<usize>().ok()).unwrap_or(1).clamp(1, 12) - 1;
+    let mut open_new = move |day: String| new.set(Some((String::new(), String::new(), format!("{day}T09:00"))));
     rsx! {
-        main { class: "page narrow",
+        main { class: "page",
             header { class: "page-head",
                 div { h1 { "Agenda" } p { class: "muted sub", "Prazos e Compromissos" } }
-                button { onclick: move |_| new.set(Some((String::new(), String::new(), format!("{}T09:00", today_iso())))), "+ Compromisso" }
+                div { class: "cal-nav",
+                    button { class: "secondary small", onclick: move |_| { month.set(today_iso()[..7].to_string()); selected.set(Some(today_iso())); }, "Hoje" }
+                    div { class: "month-pill",
+                        button { class: "round", aria_label: "Mês anterior", onclick: move |_| { let m = shift_month(&month(), -1); month.set(m); selected.set(None); },
+                            span { class: "icon", aria_hidden: "true", "chevron_left" } }
+                        strong { "{MONTHS[mi]} {month().get(..4).unwrap_or_default()}" }
+                        button { class: "round", aria_label: "Próximo mês", onclick: move |_| { let m = shift_month(&month(), 1); month.set(m); selected.set(None); },
+                            span { class: "icon", aria_hidden: "true", "chevron_right" } }
+                    }
+                    button { class: "desktop-only", onclick: move |_| open_new(selected().unwrap_or_else(today_iso)), "+ Compromisso" }
+                }
             }
+            button { class: "fab", aria_label: "Novo compromisso", onclick: move |_| open_new(selected().unwrap_or_else(today_iso)),
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
             if let Some((t, d, w)) = new() {
-                form { class: "card form", onsubmit: create,
+                div { class: "modal-scrim", onclick: move |_| new.set(None) }
+                form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Novo compromisso", onsubmit: create,
+                    h2 { "Novo compromisso" }
                     Field { label: "Título *", required: true, value: t, on_input: move |v| new.write().as_mut().unwrap().0 = v }
                     Field { label: "Quando", kind: "datetime-local", value: w, on_input: move |v| new.write().as_mut().unwrap().2 = v }
                     Area { label: "Descrição", value: d, on_input: move |v| new.write().as_mut().unwrap().1 = v }
@@ -225,28 +263,71 @@ pub fn Agenda() -> Element {
                     }
                 }
             }
-            nav { class: "pager",
-                button { class: "secondary", onclick: move |_| { let m = shift_month(&month(), -1); month.set(m) }, "← Anterior" }
-                strong { "{month().get(5..7).unwrap_or_default()}/{month().get(..4).unwrap_or_default()}" }
-                button { class: "secondary", onclick: move |_| { let m = shift_month(&month(), 1); month.set(m) }, "Próximo →" }
-            }
             ErrorMsg { error: error() }
-            match &*list.read() {
-                None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum compromisso neste mês." } },
-                Some(Ok(items)) => rsx! {
-                    ul { class: "tx-list",
-                        for ev in items.iter() {
-                            li { key: "{ev.id}",
-                                span { strong { "{short_dt(&ev.date)} " } "{ev.title}"
-                                    if let Some(d) = &ev.description { br {} small { class: "muted", "{d}" } } }
-                                if let Some(os) = &ev.os_id { Link { to: Route::OsDetail { id: os.clone() }, "OS" } } else { span {} }
-                                button { class: "link", onclick: { let id = ev.id.clone(); move |_| remove(id.clone()) }, "Excluir" }
+            {
+                let items: Vec<(String, String, Event)> = match &*list.read() {
+                    Some(Ok(i)) => i.iter().filter_map(|e| local_dt(&e.date, &tz).map(|(d, h)| (d, h, e.clone()))).collect(),
+                    _ => vec![],
+                };
+                let day_list: Vec<(String, String, Event)> = items.iter().filter(|(d, _, _)| selected().is_none_or(|s| *d == s)).cloned().collect();
+                rsx! {
+                    div { class: "cal-layout",
+                        div { class: "card flush cal",
+                            div { class: "cal-head", for d in ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] { span { key: "{d}", "{d}" } } }
+                            div { class: "cal-grid",
+                                for (i, cell) in month_cells(&month()).into_iter().enumerate() {
+                                    match cell {
+                                        None => rsx! { div { key: "e{i}", class: "cal-cell empty" } },
+                                        Some(day) => {
+                                            let evs: Vec<_> = items.iter().filter(|(d, _, _)| *d == day).map(|(_, _, e)| e.clone()).collect();
+                                            let cls = format!("cal-cell{}{}", if day == today { " today" } else { "" }, if selected().as_deref() == Some(day.as_str()) { " sel" } else { "" });
+                                            rsx! {
+                                                button { key: "{day}", class: "{cls}", aria_label: "Dia {day.get(8..).unwrap_or_default()}, {evs.len()} compromisso(s)",
+                                                    onclick: { let day = day.clone(); move |_| selected.set(Some(day.clone())) },
+                                                    span { class: "cal-num", "{day.get(8..).unwrap_or_default().trim_start_matches('0')}" }
+                                                    for e in evs.iter().take(3) {
+                                                        span { key: "{e.id}", class: "cal-ev", style: "background:{event_color(e.kind.as_deref())}", "{e.title}" }
+                                                    }
+                                                    if evs.len() > 3 { span { class: "cal-more", "+{evs.len() - 3}" } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        aside { class: "cal-side",
+                            div { class: "between",
+                                h2 { match selected() { Some(d) => format!("{}/{}", d.get(8..10).unwrap_or_default(), d.get(5..7).unwrap_or_default()), None => "Este mês".into() } }
+                                if selected().is_some() { button { class: "link", onclick: move |_| selected.set(None), "Ver o mês" } }
+                            }
+                            match &*list.read() {
+                                None => rsx! { div { class: "card skeleton" } },
+                                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
+                                Some(Ok(_)) if day_list.is_empty() => rsx! {
+                                    div { class: "empty-state card", span { class: "icon", aria_hidden: "true", "event_available" } p { "Nenhum compromisso." } }
+                                },
+                                Some(Ok(_)) => rsx! {
+                                    div { class: "card flush",
+                                        for (d, h, ev) in day_list {
+                                            div { key: "{ev.id}", class: "todo-row",
+                                                span { class: "dot", style: "background:{event_color(ev.kind.as_deref())}" }
+                                                div { class: "todo-text",
+                                                    p { "{ev.title}" }
+                                                    small { class: "muted", "{d.get(8..10).unwrap_or_default()}/{d.get(5..7).unwrap_or_default()} às {h}"
+                                                        if let Some(desc) = &ev.description { " · {desc}" } }
+                                                }
+                                                if let Some(os) = &ev.os_id { Link { class: "link-accent", to: Route::OsDetail { id: os.clone() }, "OS" } }
+                                                button { class: "round danger", aria_label: "Excluir {ev.title}", onclick: { let id = ev.id.clone(); move |_| remove(id.clone()) },
+                                                    span { class: "icon", aria_hidden: "true", "delete" } }
+                                            }
+                                        }
+                                    }
+                                },
                             }
                         }
                     }
-                },
+                }
             }
         }
     }
@@ -255,6 +336,15 @@ pub fn Agenda() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grade_do_mes() {
+        let c = month_cells("2026-12"); // 1º de dezembro de 2026 é terça
+        assert_eq!(c.iter().take_while(|x| x.is_none()).count(), 2);
+        assert_eq!(c.iter().flatten().count(), 31);
+        assert_eq!(c.last().cloned().flatten().as_deref(), Some("2026-12-31"));
+        assert_eq!(month_cells("2027-02").iter().flatten().count(), 28);
+    }
 
     #[test]
     fn meses() {

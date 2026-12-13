@@ -483,3 +483,24 @@ button.fab { border: 0; }
 .link-accent { color: var(--accent); font-weight: 600; text-decoration: none; }
 button.small { min-height: 36px; padding: 0 14px; font-size: .85rem; }
 .muted.small, small.muted { font-size: .78rem; }
+.link.danger { color: var(--err); }
+/* --- Agenda (igual ao TypeScript) --- */
+.cal-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.month-pill { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--md-sys-color-surface-container); }
+.month-pill strong { min-width: 140px; text-align: center; font-size: .9rem; }
+.month-pill .round { width: 36px; height: 36px; border: 0; }
+.cal-layout { display: grid; gap: 16px; grid-template-columns: 1fr 340px; align-items: start; }
+.cal-head, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.cal-head { background: color-mix(in srgb, var(--md-sys-color-surface-container) 50%, transparent); border-bottom: 1px solid var(--line); }
+.cal-head span { padding: 10px 0; text-align: center; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.cal-cell { min-height: 88px; min-width: 0; padding: 6px; display: flex; flex-direction: column; gap: 3px; align-items: stretch; text-align: left; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--fg); font-weight: 400; }
+.cal-cell:hover { background: var(--md-sys-color-surface-container); }
+.cal-cell.sel { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cal-num { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; font-size: .75rem; font-weight: 700; }
+.today .cal-num { background: var(--accent); color: var(--on-accent); }
+.cal-ev { font-size: .68rem; font-weight: 700; color: #fff; padding: 1px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-more { font-size: .68rem; color: var(--muted); }
+.cal-side { display: grid; gap: 8px; position: sticky; top: 16px; }
+.cal-side h2 { margin: 0; font-size: 1rem; }
+@media (max-width: 900px) { .cal-layout { grid-template-columns: 1fr; } .cal-side { position: static; } }
+@media (max-width: 640px) { .cal-cell { min-height: 60px; padding: 3px; } .cal-ev { font-size: 0; height: 6px; padding: 0; } .month-pill strong { min-width: 110px; } }
