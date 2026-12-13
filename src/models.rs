@@ -239,6 +239,10 @@ pub struct NewOs {
     pub warranty: String,
     #[serde(default)]
     pub public_notes: String,
+    #[serde(default)]
+    pub client_document: String,
+    #[serde(default)]
+    pub client_address: String,
 }
 
 impl NewOs {
@@ -259,6 +263,8 @@ impl NewOs {
         opt_text(&self.device_imei, "IMEI", 40)?;
         opt_text(&self.device_color, "Cor", 60)?;
         opt_text(&self.accessories, "Acessórios", 500)?;
+        opt_text(&self.client_document, "CPF/RG", 30)?;
+        opt_text(&self.client_address, "Endereço", 300)?;
         opt_text(&self.estimated_time, "Prazo", 100)?;
         opt_text(&self.warranty, "Garantia", 100)?;
         opt_text(&self.public_notes, "Mensagem", 2000)?;

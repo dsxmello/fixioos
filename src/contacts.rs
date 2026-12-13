@@ -294,6 +294,8 @@ fn ContactProfile(contact: Contact, client: bool, on_close: EventHandler<()>, on
             let mut d = crate::models::NewOs::default();
             d.client_name = c.name.clone();
             d.client_phone = c.phone.clone().unwrap_or_default();
+            d.client_document = c.document.clone().filter(|x| !x.is_empty()).or(c.rg.clone()).unwrap_or_default();
+            d.client_address = c.address.clone().unwrap_or_default();
             if let Ok(js) = serde_json::to_string(&serde_json::to_string(&d).unwrap_or_default()) {
                 document::eval(&format!("sessionStorage.setItem('fx_os_prefill', {js});"));
             }

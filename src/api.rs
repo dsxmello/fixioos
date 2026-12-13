@@ -665,6 +665,8 @@ pub async fn create_service_order(os: NewOs) -> Result<String, ServerFnError> {
                 "total_labor": 0,
                 "total_price": os.total_price(),
                 "approved_by_client": false,
+                "client_document": none_if_empty(&os.client_document),
+                "client_address": none_if_empty(&os.client_address),
                 "estimated_time": none_if_empty(&os.estimated_time),
                 "warranty": none_if_empty(&os.warranty),
                 "public_notes": none_if_empty(&os.public_notes),

@@ -178,7 +178,11 @@ pub fn OsNew() -> Element {
                 fieldset {
                     legend { "Cliente" }
                     {text!("Nome *", client_name, "text", true)}
-                    {text!("Telefone / WhatsApp", client_phone, "tel", false)}
+                    div { class: "row",
+                        {text!("Telefone / WhatsApp", client_phone, "tel", false)}
+                        {text!("CPF ou RG", client_document)}
+                    }
+                    {text!("Endereço Completo (Rua, Nº, Bairro, Cidade/UF, CEP)", client_address)}
                 }
                 fieldset {
                     legend { "Aparelho" }
