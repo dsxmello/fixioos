@@ -97,6 +97,14 @@ pub fn OsNew() -> Element {
 
     // Rascunho automático no navegador (como o TypeScript): restaura ao abrir e grava a cada mudança.
     use_future(move || async move {
+        // Vindo do perfil do cliente: começa com o cliente preenchido, sem aviso de rascunho
+        if let Ok(v) = document::eval("const p = sessionStorage.getItem('fx_os_prefill'); sessionStorage.removeItem('fx_os_prefill'); return p;").await {
+            if let Some(d) = v.as_str().and_then(|s| serde_json::from_str::<NewOs>(s).ok()) {
+                os.set(d);
+                loaded.set(true);
+                return;
+            }
+        }
         if let Ok(v) = document::eval("return localStorage.getItem('fx_os_draft');").await {
             if let Some(d) = v.as_str().and_then(|s| serde_json::from_str::<NewOs>(s).ok()).filter(draft_has_content) {
                 os.set(d);

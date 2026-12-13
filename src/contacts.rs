@@ -24,6 +24,53 @@ pub struct Contact {
 
 const COLS: &str = "id,name,contact_name,phone,email,document,rg,address,website,category,type,cashback_balance";
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClientOs {
+    pub id: String,
+    pub os_number: Option<i64>,
+    #[serde(default)]
+    pub client_name: Option<String>,
+    #[serde(default)]
+    pub client_phone: Option<String>,
+    #[serde(default)]
+    pub client_document: Option<String>,
+    #[serde(default)]
+    pub device_model: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub total_price: Option<f64>,
+    pub created_at: String,
+}
+
+fn digits(s: Option<&str>) -> String {
+    s.unwrap_or_default().chars().filter(|c| c.is_ascii_digit()).collect()
+}
+
+/// Mesma regra do TS (ContactDetailsModal): nome contido num ou noutro, ou telefone/documento iguais.
+/// Diferença: OS sem nome não casa com todo mundo.
+pub fn is_contact_os(c: &Contact, os: &ClientOs) -> bool {
+    let cn = c.name.trim().to_lowercase();
+    let on = os.client_name.as_deref().unwrap_or_default().trim().to_lowercase();
+    let (cp, op) = (digits(c.phone.as_deref()), digits(os.client_phone.as_deref()));
+    let cd = digits(c.document.as_deref().filter(|d| !d.is_empty()).or(c.rg.as_deref()));
+    let od = digits(os.client_document.as_deref());
+    (!cn.is_empty() && !on.is_empty() && (on.contains(&cn) || cn.contains(&on)))
+        || (!cp.is_empty() && cp == op)
+        || (!cd.is_empty() && cd == od)
+}
+
+#[server]
+pub async fn contact_orders(contact: Contact) -> Result<Vec<ClientOs>, ServerFnError> {
+    let all: Vec<ClientOs> = crate::api::db::Db::new().await?
+        .get("service_orders", &[
+            ("select", "id,os_number,client_name,client_phone,client_document,device_model,status,total_price,created_at".into()),
+            ("order", "created_at.desc".into()),
+            ("limit", "2000".into()),
+        ])
+        .await?;
+    Ok(all.into_iter().filter(|o| is_contact_os(&contact, o)).collect())
+}
+
 fn valid_kind(k: &str) -> bool {
     k == "CLIENT" || k == "SUPPLIER"
 }
@@ -91,6 +138,7 @@ fn Contacts(kind: &'static str) -> Element {
     let mut list = use_resource(move || list_contacts(kind.to_string()));
     let mut search = use_signal(String::new);
     let mut editing = use_signal(|| None::<Contact>);
+    let mut viewing = use_signal(|| None::<Contact>);
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
 
@@ -132,6 +180,11 @@ fn Contacts(kind: &'static str) -> Element {
             }
             button { class: "fab", aria_label: "Novo cadastro", onclick: move |_| editing.set(Some(Contact { kind: Some(kind.into()), ..Default::default() })),
                 span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
+            if let Some(c) = viewing() {
+                ContactProfile { key: "{c.id}", contact: c.clone(), client,
+                    on_close: move |_| viewing.set(None),
+                    on_edit: move |c: Contact| { viewing.set(None); editing.set(Some(c)); } }
+            }
             if let Some(c) = editing() {
                 div { class: "modal-scrim", onclick: move |_| editing.set(None) }
                 form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Cadastro", onsubmit: save,
@@ -197,7 +250,7 @@ fn Contacts(kind: &'static str) -> Element {
                                     };
                                     rsx! {
                                         li { key: "{c.id}", class: "contact-card",
-                                            button { class: "contact-main", onclick: { let c = c.clone(); move |_| editing.set(Some(c.clone())) },
+                                            button { class: "contact-main", onclick: { let c = c.clone(); move |_| viewing.set(Some(c.clone())) },
                                                 span { class: "avatar", aria_hidden: "true", "{initial}" }
                                                 span { class: "todo-text",
                                                     strong { "{c.name}" }
@@ -218,5 +271,102 @@ fn Contacts(kind: &'static str) -> Element {
                 }
             }
         }
+    }
+}
+
+/// Perfil do cliente com histórico de OS (ContactDetailsModal do TS).
+#[component]
+fn ContactProfile(contact: Contact, client: bool, on_close: EventHandler<()>, on_edit: EventHandler<Contact>) -> Element {
+    let nav = navigator();
+    let orders = use_resource({
+        let c = contact.clone();
+        move || contact_orders(c.clone())
+    });
+    let c = contact.clone();
+    let initial = c.name.trim().chars().next().map(|x| x.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    let list = match &*orders.read() { Some(Ok(o)) => o.clone(), _ => vec![] };
+    let spent: f64 = list.iter().map(|o| o.total_price.unwrap_or(0.0)).sum();
+    let not = |v: &Option<String>| v.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Não informado".into());
+    // Nova OS já com o cliente (a tela da OS nova lê fx_os_prefill uma vez)
+    let new_os = {
+        let c = c.clone();
+        move |_| {
+            let mut d = crate::models::NewOs::default();
+            d.client_name = c.name.clone();
+            d.client_phone = c.phone.clone().unwrap_or_default();
+            if let Ok(js) = serde_json::to_string(&serde_json::to_string(&d).unwrap_or_default()) {
+                document::eval(&format!("sessionStorage.setItem('fx_os_prefill', {js});"));
+            }
+            nav.push(crate::Route::OsNew {});
+        }
+    };
+    rsx! {
+        div { class: "modal-scrim", onclick: move |_| on_close.call(()) }
+        div { class: "card form sheet profile", role: "dialog", aria_modal: "true", aria_label: "Perfil de {c.name}",
+            div { class: "between",
+                h2 { if client { "Perfil do Cliente & Histórico de OS" } else { "Fornecedor" } }
+                button { r#type: "button", class: "round", aria_label: "Fechar", onclick: move |_| on_close.call(()), span { class: "icon", aria_hidden: "true", "close" } }
+            }
+            div { class: "profile-head",
+                span { class: "avatar", aria_hidden: "true", "{initial}" }
+                div { class: "todo-text", p { "{c.name}" } small { class: "muted", "{not(&c.phone)}" } }
+                button { r#type: "button", class: "secondary small", onclick: { let c = c.clone(); move |_| on_edit.call(c.clone()) }, span { class: "icon", aria_hidden: "true", "edit" } " Editar" }
+                if client { button { r#type: "button", class: "small", onclick: new_os, span { class: "icon", aria_hidden: "true", "add" } " Nova OS" } }
+            }
+            if client {
+                div { class: "profile-metrics",
+                    div { class: "metric-ok", div { class: "between", small { class: "cap", "Saldo Cashback" } span { class: "icon", aria_hidden: "true", "savings" } } strong { "{brl(c.cashback_balance.unwrap_or(0.0))}" } }
+                    div { class: "metric-accent", div { class: "between", small { class: "cap", "Ordens de Serviço" } span { class: "icon", aria_hidden: "true", "receipt_long" } } strong { "{list.len()} " if list.len() == 1 { "OS" } else { "OSs" } } }
+                    div { class: "metric-plain", div { class: "between", small { class: "cap", "Total Gasto" } span { class: "icon", aria_hidden: "true", "payments" } } strong { "{brl(spent)}" } }
+                }
+            }
+            div { class: "profile-data",
+                small { class: "cap", "Dados do Contato" }
+                div { class: "profile-grid",
+                    span { "Telefone: " strong { "{not(&c.phone)}" } }
+                    span { "CPF/RG: " strong { "{not(&c.document.clone().filter(|d| !d.is_empty()).or(c.rg.clone()))}" } }
+                    span { "E-mail: " strong { "{not(&c.email)}" } }
+                    span { "Categoria: " strong { "{c.category.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| \"Geral\".into())}" } }
+                }
+                if let Some(a) = c.address.as_ref().filter(|a| !a.is_empty()) { span { "Endereço: " strong { "{a}" } } }
+            }
+            if client {
+                small { class: "cap", span { class: "icon accent", aria_hidden: "true", "history" } " Histórico de OSs ({list.len()})" }
+                match &*orders.read() {
+                    None => rsx! { p { class: "muted center", "Carregando ordens de serviço..." } },
+                    Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(e)}" } },
+                    Some(Ok(_)) if list.is_empty() => rsx! { p { class: "muted center", "Nenhuma OS deste cliente ainda." } },
+                    Some(Ok(_)) => rsx! {
+                        div { class: "card flush profile-os",
+                            for o in list.iter() {
+                                Link { key: "{o.id}", class: "todo-row", to: crate::Route::OsDetail { id: o.id.clone() },
+                                    span { class: "icon tile", aria_hidden: "true", "{crate::models::device_icon(o.device_model.as_deref().unwrap_or_default())}" }
+                                    div { class: "todo-text",
+                                        p { "{o.device_model.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| \"Aparelho não informado\".into())}" }
+                                        small { class: "muted", "#{o.os_number.unwrap_or_default()} · {crate::models::date_br(&o.created_at)}" }
+                                    }
+                                    span { class: "status-pill {crate::os::status_class(&o.status)}", "{o.status}" }
+                                }
+                            }
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    #[test]
+    fn os_do_cliente() {
+        let c = Contact { name: "Maria Silva".into(), phone: Some("(11) 99999-0000".into()), ..Default::default() };
+        let os = |n: &str, p: &str| ClientOs { id: "1".into(), os_number: None, client_name: Some(n.into()), client_phone: Some(p.into()),
+            client_document: None, device_model: None, status: "Pendente".into(), total_price: None, created_at: String::new() };
+        assert!(is_contact_os(&c, &os("maria silva", "")));
+        assert!(is_contact_os(&c, &os("Outra", "11999990000")));
+        assert!(!is_contact_os(&c, &os("", "")));
+        assert!(!is_contact_os(&c, &os("João", "11888880000")));
     }
 }

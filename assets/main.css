@@ -679,3 +679,25 @@ html.dark .calc-profit { color: #34d399; }
 .sheet-wrap > form { margin: 0; box-shadow: none; }
 .sheet-wrap { padding: 0; }
 @media (max-width: 640px) { .drawer-actions { grid-template-columns: 1fr 1fr; } .drawer-actions .close-btn { grid-column: span 2; } }
+/* --- Perfil do cliente (igual ao TypeScript) --- */
+.sheet.profile { width: min(640px, 96vw); }
+.profile-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px; border-radius: 16px; background: var(--md-sys-color-surface-container-low); border: 1px solid var(--line); }
+.profile-head .todo-text p { font-size: 1.1rem; font-weight: 700; }
+.profile-head button { display: inline-flex; align-items: center; gap: 2px; }
+.profile-head button .icon { font-size: 18px; }
+.profile-metrics { display: grid; gap: 10px; grid-template-columns: repeat(3, 1fr); }
+.profile-metrics > div { padding: 14px; border-radius: 16px; display: grid; gap: 4px; border: 1px solid transparent; }
+.profile-metrics strong { font-size: 1.25rem; font-weight: 900; }
+.profile-metrics .cap { color: inherit; }
+.metric-ok { color: #047857; background: color-mix(in srgb, #10b981 10%, transparent); border-color: color-mix(in srgb, #10b981 20%, transparent) !important; }
+html.dark .metric-ok { color: #34d399; }
+.metric-accent { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: color-mix(in srgb, var(--accent) 20%, transparent) !important; }
+.metric-plain { background: var(--md-sys-color-surface-container-high); border-color: var(--line) !important; }
+.profile-data { display: grid; gap: 8px; padding: 14px; border-radius: 16px; background: var(--md-sys-color-surface-container-low); border: 1px solid var(--line); font-size: .78rem; color: var(--muted); }
+.profile-data strong { color: var(--fg); font-weight: 600; }
+.profile-grid { display: grid; gap: 6px; grid-template-columns: 1fr 1fr; }
+.profile-os { max-height: 300px; overflow-y: auto; }
+.profile-os .todo-row { color: var(--fg); text-decoration: none; }
+.profile-os .todo-row:hover { background: var(--md-sys-color-surface-container-high); }
+.cap .icon { font-size: 16px; vertical-align: -3px; }
+@media (max-width: 560px) { .profile-metrics, .profile-grid { grid-template-columns: 1fr; } }
