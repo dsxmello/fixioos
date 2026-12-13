@@ -22,9 +22,19 @@ pub struct StoreProfile {
     pub warranty_terms_text: Option<String>,
     pub cashback_percent: Option<f64>,
     pub welcome_cashback_bonus: Option<f64>,
+    pub technician_description: Option<String>,
+    pub warranty_days: Option<i64>,
+    pub max_installments: Option<i64>,
+    pub default_margin: Option<f64>,
+    pub default_labor: Option<f64>,
+    pub service_in_store: Option<bool>,
+    pub service_on_site: Option<bool>,
+    pub service_on_site_fee: Option<f64>,
+    pub service_pickup: Option<bool>,
+    pub service_pickup_fee: Option<f64>,
 }
 
-const PROFILE_COLS: &str = "store_name,phone,whatsapp,email,cnpj,address,cep,city,state,opening_hours,instagram,about_text,technician_name,warranty_terms_text,cashback_percent,welcome_cashback_bonus";
+const PROFILE_COLS: &str = "store_name,phone,whatsapp,email,cnpj,address,cep,city,state,opening_hours,instagram,about_text,technician_name,warranty_terms_text,cashback_percent,welcome_cashback_bonus,technician_description,warranty_days,max_installments,default_margin,default_labor,service_in_store,service_on_site,service_on_site_fee,service_pickup,service_pickup_fee";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
@@ -60,7 +70,11 @@ pub async fn save_settings(s: Settings) -> Result<(), ServerFnError> {
     let texts = [&p.store_name, &p.phone, &p.whatsapp, &p.email, &p.cnpj, &p.cep, &p.city, &p.state, &p.instagram, &p.technician_name];
     if texts.iter().any(|v| !text_ok(v.as_deref().unwrap_or(""), 200))
         || [&p.address, &p.opening_hours].iter().any(|v| !text_ok(v.as_deref().unwrap_or(""), 500))
-        || [&p.about_text, &p.warranty_terms_text].iter().any(|v| !text_ok(v.as_deref().unwrap_or(""), 5000))
+        || [&p.about_text, &p.warranty_terms_text, &p.technician_description].iter().any(|v| !text_ok(v.as_deref().unwrap_or(""), 5000))
+        || !(0..=3650).contains(&p.warranty_days.unwrap_or(90))
+        || !(1..=i64::from(MAX_INSTALLMENTS)).contains(&p.max_installments.unwrap_or(12))
+        || !(0.0..=1000.0).contains(&p.default_margin.unwrap_or(0.0))
+        || [p.default_labor, p.service_on_site_fee, p.service_pickup_fee].iter().any(|v| !money_ok(v.unwrap_or(0.0)))
         || !(0.0..=100.0).contains(&p.cashback_percent.unwrap_or(5.0))
         || !money_ok(p.welcome_cashback_bonus.unwrap_or(0.0))
         || !(0.0..=100.0).contains(&s.fees.debit)
@@ -78,6 +92,11 @@ pub async fn save_settings(s: Settings) -> Result<(), ServerFnError> {
         "technician_name": opt(&p.technician_name), "warranty_terms_text": opt(&p.warranty_terms_text),
         "cashback_percent": p.cashback_percent.unwrap_or(5.0), "welcome_cashback_bonus": p.welcome_cashback_bonus.unwrap_or(0.0),
         "card_fees": { "debit": s.fees.debit, "credit": credit },
+        "technician_description": opt(&p.technician_description), "warranty_days": p.warranty_days.unwrap_or(90),
+        "max_installments": p.max_installments.unwrap_or(12), "default_margin": p.default_margin.unwrap_or(0.0),
+        "default_labor": p.default_labor.unwrap_or(0.0), "service_in_store": p.service_in_store.unwrap_or(true),
+        "service_on_site": p.service_on_site.unwrap_or(false), "service_on_site_fee": p.service_on_site_fee.unwrap_or(0.0),
+        "service_pickup": p.service_pickup.unwrap_or(false), "service_pickup_fee": p.service_pickup_fee.unwrap_or(0.0),
     }))
     .await
 }
@@ -273,44 +292,82 @@ enum Tab {
     Account,
     Team,
     Look,
+    Alerts,
+    Print,
+    Tools,
 }
+
+const TABS: [(Tab, &str, &str); 7] = [
+    (Tab::Store, "storefront", "Dados da Loja"),
+    (Tab::Account, "person", "Conta"),
+    (Tab::Team, "groups", "Equipe"),
+    (Tab::Look, "palette", "Aparência"),
+    (Tab::Alerts, "notifications", "Notificações"),
+    (Tab::Print, "print", "Impressão"),
+    (Tab::Tools, "build", "Integrações"),
+];
 
 #[component]
 pub fn SettingsPage() -> Element {
     let mut tab = use_signal(|| Tab::Store);
     rsx! {
-        main { class: "page narrow",
+        main { class: "page settings",
             h1 { "Configurações" }
-            nav { class: "chips", role: "tablist",
-                for (t, l) in [(Tab::Store, "Dados da loja"), (Tab::Account, "Cashback e taxas"), (Tab::Team, "Equipe"), (Tab::Look, "Aparência")] {
-                    button { role: "tab", aria_selected: tab() == t, class: if tab() == t { "chip active" } else { "chip" }, onclick: move |_| tab.set(t), "{l}" }
+            div { class: "settings-layout",
+                nav { class: "settings-tabs", role: "tablist", aria_label: "Seções",
+                    for (t, icon, l) in TABS {
+                        button { role: "tab", aria_selected: tab() == t, class: if tab() == t { "nav-item active" } else { "nav-item" }, onclick: move |_| tab.set(t),
+                            span { class: "icon", aria_hidden: "true", "{icon}" } span { "{l}" }
+                        }
+                    }
+                    Link { class: "nav-item", to: crate::Route::OnlineStore {}, span { class: "icon", aria_hidden: "true", "storefront" } span { "Loja Online" } }
                 }
-            }
-            match tab() {
-                Tab::Team => rsx! { TeamTab {} },
-                Tab::Look => rsx! { crate::layout::ThemePicker {} },
-                t => rsx! { ProfileTab { account: t == Tab::Account } },
+                div { class: "settings-body",
+                    match tab() {
+                        Tab::Team => rsx! { TeamTab {} },
+                        Tab::Look => rsx! { crate::layout::ThemePicker {} },
+                        Tab::Alerts => rsx! { AlertsTab {} },
+                        Tab::Tools => rsx! { ToolsTab {} },
+                        t => rsx! { ProfileTab { key: "{t as u8}", tab: t } },
+                    }
+                }
             }
         }
     }
 }
 
 #[component]
-fn ProfileTab(account: bool) -> Element {
+fn ProfileTab(tab: Tab) -> Element {
     let data = use_resource(load_settings);
     rsx! {
         match &*data.read() {
             None => rsx! { p { "Carregando…" } },
             Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-            Some(Ok(s)) => rsx! { ProfileForm { initial: s.clone(), account } },
+            Some(Ok(s)) => rsx! { ProfileForm { initial: s.clone(), tab } },
         }
     }
 }
 
+/// Liga/desliga acessível (role=switch), no lugar do botão-pílula do app TypeScript.
 #[component]
-fn ProfileForm(initial: Settings, account: bool) -> Element {
+pub fn Switch(label: String, checked: bool, on_change: EventHandler<bool>) -> Element {
+    rsx! {
+        button { r#type: "button", role: "switch", aria_checked: "{checked}", aria_label: "{label}", class: if checked { "switch on" } else { "switch" },
+            onclick: move |_| on_change.call(!checked), span {} }
+    }
+}
+
+#[component]
+fn ProfileForm(initial: Settings, tab: Tab) -> Element {
     let mut st = use_signal(|| initial.clone());
     let mut msg = use_signal(|| None::<Result<String, String>>);
+    let mut auto_print = use_signal(|| false);
+    use_effect(move || {
+        spawn(async move {
+            let v = document::eval("return localStorage.getItem('autoPrint') === 'true';").await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
+            auto_print.set(v);
+        });
+    });
     let save = move |e: FormEvent| async move {
         e.prevent_default();
         msg.set(Some(save_settings(st()).await.map(|_| "Salvo.".to_string()).map_err(|e| crate::ui::clean_err(&e))));
@@ -323,48 +380,254 @@ fn ProfileForm(initial: Settings, account: bool) -> Element {
     }
     let p = st.read().profile.clone();
     let fees = st.read().fees.clone();
+    let modes = [
+        ("store", "Na Loja", p.service_in_store.unwrap_or(true), None),
+        ("home_repair_service", "Domicílio", p.service_on_site.unwrap_or(false), Some(p.service_on_site_fee.unwrap_or(0.0))),
+        ("local_shipping", "Leva e Traz", p.service_pickup.unwrap_or(false), Some(p.service_pickup_fee.unwrap_or(0.0))),
+    ];
     rsx! {
-        form { class: "card form", onsubmit: save,
-            if !account {
-                {f!("Nome da loja", store_name)}
-                div { class: "row", {f!("Telefone", phone, "tel")} {f!("WhatsApp", whatsapp, "tel")} {f!("E-mail", email, "email")} }
-                div { class: "row", {f!("CNPJ", cnpj)} {f!("Instagram", instagram)} }
-                {f!("Endereço", address)}
-                div { class: "row", {f!("CEP", cep)} {f!("Cidade", city)} {f!("UF", state)} }
-                {f!("Horário de funcionamento", opening_hours)}
-                {f!("Técnico responsável", technician_name)}
-                Area { label: "Sobre a loja", value: s(&p.about_text), on_input: move |v| st.write().profile.about_text = Some(v) }
-                Area { label: "Termos de garantia (impressos na OS)", value: s(&p.warranty_terms_text), on_input: move |v| st.write().profile.warranty_terms_text = Some(v) }
-            } else {
-                h2 { "Cashback" }
-                div { class: "row",
-                    Money { label: "Cashback por compra (%)", value: p.cashback_percent.unwrap_or(5.0), on_input: move |v| st.write().profile.cashback_percent = Some(v) }
-                    Money { label: "Bônus de boas-vindas (R$)", value: p.welcome_cashback_bonus.unwrap_or(15.0), on_input: move |v| st.write().profile.welcome_cashback_bonus = Some(v) }
-                }
-                h2 { "Taxas da maquininha (%)" }
-                Money { label: "Débito", value: fees.debit, on_input: move |v| st.write().fees.debit = v }
-                div { class: "fees",
-                    for n in 1..=MAX_INSTALLMENTS {
-                        label { "Crédito {n}x"
-                            input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal",
-                                value: fees.credit.get(&n).map(|v| v.to_string()).unwrap_or_default(),
-                                placeholder: if n > 1 { "igual à anterior" } else { "" },
-                                oninput: move |e| {
-                                    let v = e.value();
-                                    let mut w = st.write();
-                                    if v.trim().is_empty() && n > 1 { w.fees.credit.remove(&n); } else { w.fees.credit.insert(n, parse_money(&v)); }
-                                } }
+        form { class: "form", onsubmit: save,
+            match tab {
+                Tab::Store => rsx! {
+                    section { class: "card form",
+                        h2 { "Dados da Loja" }
+                        {f!("Nome da loja", store_name)}
+                        div { class: "row", {f!("Telefone", phone, "tel")} {f!("WhatsApp", whatsapp, "tel")} {f!("E-mail", email, "email")} }
+                        div { class: "row", {f!("CNPJ", cnpj)} {f!("Instagram", instagram)} }
+                        {f!("Endereço", address)}
+                        div { class: "row", {f!("CEP", cep)} {f!("Cidade", city)} {f!("UF", state)} }
+                        {f!("Horário de funcionamento", opening_hours)}
+                        Area { label: "Sobre a loja", value: s(&p.about_text), on_input: move |v| st.write().profile.about_text = Some(v) }
+                    }
+                },
+                Tab::Print => rsx! {
+                    section { class: "card form",
+                        h2 { "Regras de Impressão" }
+                        div { class: "switch-row",
+                            div { strong { "Impressão automática" } small { class: "muted", "Abre a impressão assim que uma OS nova é salva (neste aparelho)." } }
+                            Switch { label: "Imprimir ordem de serviço automaticamente", checked: auto_print(), on_change: move |v: bool| {
+                                auto_print.set(v);
+                                document::eval(&format!("localStorage.setItem('autoPrint', '{v}')"));
+                            } }
+                        }
+                        Area { label: "Termos de garantia (impressos na OS)", rows: 8, value: s(&p.warranty_terms_text), on_input: move |v| st.write().profile.warranty_terms_text = Some(v) }
+                    }
+                },
+                _ => rsx! {
+                    section { class: "card form",
+                        h2 { "Identidade do Técnico" }
+                        {f!("Seu Nome Profissional", technician_name)}
+                        Area { label: "Descrição (aparece na loja online)", value: s(&p.technician_description), on_input: move |v| st.write().profile.technician_description = Some(v) }
+                    }
+                    section { class: "card form",
+                        h2 { "Regras de Negócio" }
+                        div { class: "row",
+                            Number { label: "Garantia (Dias)", value: p.warranty_days.unwrap_or(90), on_input: move |v: i64| st.write().profile.warranty_days = Some(v) }
+                            Number { label: "Máx. Parcelas", value: p.max_installments.unwrap_or(12), on_input: move |v: i64| st.write().profile.max_installments = Some(v) }
                         }
                     }
-                }
-                p { class: "muted", "Parcela sem taxa própria usa a taxa da maior parcela configurada abaixo dela." }
+                    section { class: "card form",
+                        h2 { "Padrões de Precificação e Serviços" }
+                        div { class: "row",
+                            Money { label: "Margem Padrão na Peça (%)", value: p.default_margin.unwrap_or(0.0), on_input: move |v| st.write().profile.default_margin = Some(v) }
+                            Money { label: "Mão de Obra Padrão (R$)", value: p.default_labor.unwrap_or(0.0), on_input: move |v| st.write().profile.default_labor = Some(v) }
+                        }
+                    }
+                    section { class: "card form",
+                        h2 { "Programa de Fidelidade & Cashback" }
+                        div { class: "row",
+                            Money { label: "Porcentagem de Cashback (%)", value: p.cashback_percent.unwrap_or(5.0), on_input: move |v| st.write().profile.cashback_percent = Some(v) }
+                            Money { label: "Bônus de Boas-Vindas (R$)", value: p.welcome_cashback_bonus.unwrap_or(15.0), on_input: move |v| st.write().profile.welcome_cashback_bonus = Some(v) }
+                        }
+                    }
+                    section { class: "card form",
+                        h2 { "Taxas da maquininha (%)" }
+                        Money { label: "Débito", value: fees.debit, on_input: move |v| st.write().fees.debit = v }
+                        div { class: "fees",
+                            for n in 1..=MAX_INSTALLMENTS {
+                                label { "Crédito {n}x"
+                                    input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal",
+                                        value: fees.credit.get(&n).map(|v| v.to_string()).unwrap_or_default(),
+                                        placeholder: if n > 1 { "igual à anterior" } else { "" },
+                                        oninput: move |e| {
+                                            let v = e.value();
+                                            let mut w = st.write();
+                                            if v.trim().is_empty() && n > 1 { w.fees.credit.remove(&n); } else { w.fees.credit.insert(n, parse_money(&v)); }
+                                        } }
+                                }
+                            }
+                        }
+                        p { class: "muted", "Parcela sem taxa própria usa a taxa da maior parcela configurada abaixo dela." }
+                    }
+                    section { class: "card form",
+                        h2 { "Modalidades de Atendimento" }
+                        div { class: "modes",
+                            for (i, (icon, label, on, fee)) in modes.into_iter().enumerate() {
+                                div { key: "{i}", class: if on { "mode on" } else { "mode" },
+                                    div { class: "mode-head",
+                                        span { class: "icon", aria_hidden: "true", "{icon}" }
+                                        Switch { label: "Ativar modalidade {label}", checked: on, on_change: move |v: bool| {
+                                            let mut w = st.write();
+                                            match i { 0 => w.profile.service_in_store = Some(v), 1 => w.profile.service_on_site = Some(v), _ => w.profile.service_pickup = Some(v) }
+                                        } }
+                                    }
+                                    strong { "{label}" }
+                                    if let Some(fee) = fee {
+                                        Money { label: "Taxa (R$)", value: fee, on_input: move |v| {
+                                            let mut w = st.write();
+                                            if i == 1 { w.profile.service_on_site_fee = Some(v) } else { w.profile.service_pickup_fee = Some(v) }
+                                        } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
             }
             match msg() {
                 Some(Ok(m)) => rsx! { p { class: "ok", role: "status", "{m}" } },
                 Some(Err(m)) => rsx! { p { class: "error", role: "alert", "{m}" } },
                 None => rsx! {},
             }
-            button { r#type: "submit", "Salvar" }
+            div { class: "sticky-bottom", button { r#type: "submit", "Salvar" } }
+        }
+    }
+}
+
+/// Tipos de aviso que podem ter o push desligado (iguais aos do app TypeScript).
+pub const PUSH_KINDS: [(&str, &str, &str); 7] = [
+    ("os_ready_not_picked", "Aparelho pronto p/ retirada", "OS concluída que o cliente não veio buscar"),
+    ("os_stalled", "OS parada", "Sem movimento há vários dias"),
+    ("part_late", "Peça atrasada", "Comprada e não chegou"),
+    ("quote_no_reply", "Orçamento sem resposta", "Cliente não respondeu ao orçamento"),
+    ("cash_open_yesterday", "Caixa aberto de ontem", "Caixa do dia anterior sem fechar"),
+    ("warranty_ending", "Garantia vencendo", "Oportunidade de oferta (película/limpeza)"),
+    ("manual", "Lembretes com hora marcada", "Seus lembretes manuais e de agenda"),
+];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Alerts {
+    pub quiet_start: i64,
+    pub quiet_end: i64,
+    pub disabled: Vec<String>,
+}
+
+#[server]
+pub async fn load_alerts() -> Result<Option<Alerts>, ServerFnError> {
+    let db = crate::api::db::Db::new().await?;
+    let tenant = db.tenant().await?;
+    let rows: Vec<serde_json::Value> = db.get("stores", &[("select", "config".into()), ("owner_id", format!("eq.{tenant}"))]).await?;
+    Ok(rows.first().map(|r| {
+        let a = &r["config"]["alerts"];
+        Alerts {
+            quiet_start: a["quiet_hours_start"].as_i64().unwrap_or(20),
+            quiet_end: a["quiet_hours_end"].as_i64().unwrap_or(8),
+            disabled: a["push_disabled_kinds"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).collect(),
+        }
+    }))
+}
+
+/// Grava só config.alerts, preservando o resto da configuração da loja.
+#[server]
+pub async fn save_alerts(a: Alerts) -> Result<(), ServerFnError> {
+    use crate::api::sb::fail;
+    if !(0..24).contains(&a.quiet_start) || !(0..24).contains(&a.quiet_end) || a.disabled.iter().any(|k| !PUSH_KINDS.iter().any(|(id, _, _)| id == k)) {
+        return Err(fail("Valores inválidos."));
+    }
+    let db = crate::api::db::Db::new().await?;
+    let tenant = db.tenant().await?;
+    let rows: Vec<serde_json::Value> = db.get("stores", &[("select", "config".into()), ("owner_id", format!("eq.{tenant}"))]).await?;
+    let mut config = rows.into_iter().next().map(|r| r["config"].clone()).filter(|c| c.is_object()).ok_or_else(|| fail("Crie a loja online primeiro."))?;
+    let mut alerts = config["alerts"].as_object().cloned().unwrap_or_default();
+    alerts.insert("quiet_hours_start".into(), a.quiet_start.into());
+    alerts.insert("quiet_hours_end".into(), a.quiet_end.into());
+    alerts.insert("push_disabled_kinds".into(), a.disabled.into());
+    config["alerts"] = alerts.into();
+    db.patch_by("stores", "owner_id", &tenant, &serde_json::json!({ "config": config })).await
+}
+
+#[component]
+fn AlertsTab() -> Element {
+    let data = use_resource(load_alerts);
+    let mut cur = use_signal(|| None::<Alerts>);
+    let mut msg = use_signal(|| None::<Result<String, String>>);
+    let a = cur().or_else(|| data.read().as_ref().and_then(|r| r.as_ref().ok()).cloned().flatten());
+    let save = move |n: Alerts| async move {
+        cur.set(Some(n.clone()));
+        msg.set(Some(save_alerts(n).await.map(|_| "Salvo.".to_string()).map_err(|e| crate::ui::clean_err(&e))));
+    };
+    let hours = |sel: i64| rsx! { for h in 0..24 { option { value: "{h}", selected: h == sel, "{h:02}:00" } } };
+    rsx! {
+        section { class: "card form",
+            h2 { "Notificações Push & PWA" }
+            p { class: "muted", "Receba os avisos da loja no celular ou no computador, mesmo com o app fechado." }
+            crate::push::PushToggle {}
+            details { class: "muted",
+                summary { "Instalar no iPhone / iPad" }
+                p { "1. Toque no botão Compartilhar (quadrado com seta para cima) no Safari. 2. Role e toque em Adicionar à Tela de Início. 3. Toque em Adicionar. Depois abra o app pela tela inicial e ative as notificações." }
+            }
+        }
+        section { class: "card form",
+            h2 { "Horário Silencioso & Tipos de Aviso" }
+            match (&*data.read(), a) {
+                (None, _) => rsx! { p { "Carregando…" } },
+                (Some(Err(e)), _) => rsx! { p { class: "error", "{crate::ui::clean_err(e)}" } },
+                (_, None) => rsx! { p { class: "muted", "Crie a loja online (Configurações › Loja Online) para configurar os avisos." } },
+                (_, Some(a)) => {
+                    let a2 = a.clone();
+                    let a3 = a.clone();
+                    rsx! {
+                        p { class: "muted", "Avisos urgentes chegam a qualquer hora; os demais esperam o fim do horário silencioso." }
+                        div { class: "row",
+                            label { "Silêncio a partir de"
+                                select { onchange: move |e| { let mut n = a2.clone(); n.quiet_start = e.value().parse().unwrap_or(20); spawn(save(n)); }, {hours(a.quiet_start)} }
+                            }
+                            label { "Até"
+                                select { onchange: move |e| { let mut n = a3.clone(); n.quiet_end = e.value().parse().unwrap_or(8); spawn(save(n)); }, {hours(a.quiet_end)} }
+                            }
+                        }
+                        for (id, label, desc) in PUSH_KINDS {
+                            div { key: "{id}", class: "switch-row",
+                                div { strong { "{label}" } small { class: "muted", "{desc}" } }
+                                Switch { label: format!("{} push de {label}", if a.disabled.iter().any(|k| k == id) { "Ligar" } else { "Desligar" }), checked: !a.disabled.iter().any(|k| k == id), on_change: {
+                                    let a = a.clone();
+                                    move |on: bool| {
+                                        let mut n = a.clone();
+                                        n.disabled.retain(|k| k != id);
+                                        if !on { n.disabled.push(id.to_string()); }
+                                        spawn(save(n));
+                                    }
+                                } }
+                            }
+                        }
+                    }
+                }
+            }
+            match msg() {
+                Some(Ok(m)) => rsx! { p { class: "ok", role: "status", "{m}" } },
+                Some(Err(m)) => rsx! { p { class: "error", role: "alert", "{m}" } },
+                None => rsx! {},
+            }
+        }
+    }
+}
+
+#[component]
+fn ToolsTab() -> Element {
+    let mut done = use_signal(|| false);
+    rsx! {
+        section { class: "card form",
+            h2 { "Ajuda e Diagnóstico" }
+            p { class: "muted", "Se algo não carregar como deveria, atualize a página. Persistindo, limpe os dados locais abaixo: sua conta e os dados da loja ficam no servidor e não são apagados." }
+        }
+        section { class: "card form",
+            h2 { "Cache do Navegador e Dados Locais" }
+            p { class: "muted", "Apaga preferências deste aparelho (tema, impressão automática) e o cache do app. Você continua conectado." }
+            button { class: "secondary", onclick: move |_| {
+                document::eval("localStorage.clear(); sessionStorage.clear(); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k)));");
+                done.set(true);
+            }, "Limpar dados locais" }
+            if done() { p { class: "ok", role: "status", "Dados locais apagados. Atualize a página." } }
         }
     }
 }

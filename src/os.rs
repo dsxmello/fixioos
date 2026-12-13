@@ -79,6 +79,8 @@ pub fn OsNew() -> Element {
         busy.set(true);
         match api::create_service_order(os()).await {
             Ok(id) => {
+                // Impressão automática (Configurações › Impressão): a tela da OS imprime ao abrir
+                document::eval("if (localStorage.getItem('autoPrint') === 'true') sessionStorage.setItem('fx_print_once', '1');");
                 nav.replace(Route::OsDetail { id });
             }
             Err(err) => error.set(Some(crate::ui::clean_err(&err))),
@@ -263,6 +265,11 @@ pub fn OsDetail(id: String) -> Element {
     let mut detail = use_resource({
         let id = id.clone();
         move || api::get_service_order(id.clone())
+    });
+    use_effect(move || {
+        if matches!(&*detail.read(), Some(Ok(_))) {
+            document::eval("if (sessionStorage.getItem('fx_print_once')) { sessionStorage.removeItem('fx_print_once'); setTimeout(() => window.print(), 300); }");
+        }
     });
 
     let set_status = use_callback(move |to: String| {

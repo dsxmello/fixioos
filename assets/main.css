@@ -245,3 +245,24 @@ h1 { font-weight: 800; letter-spacing: -.02em; }
   .chart svg { height: 150px; }
   .mini-stats > div { min-width: 0; }
 }
+/* --- Configurações (igual ao TypeScript) --- */
+.settings-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; }
+.settings-tabs { display: grid; gap: 2px; position: sticky; top: 16px; }
+.settings-body { display: grid; gap: 16px; max-width: 820px; }
+.settings-body .form { gap: 16px; }
+.switch { width: 46px; height: 26px; min-height: 0; padding: 3px; border-radius: 999px; background: var(--md-sys-color-outline-variant); flex: none; display: flex; }
+.switch span { width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .18s; }
+.switch.on { background: var(--accent); }
+.switch.on span { transform: translateX(20px); background: var(--on-accent); }
+.switch-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.switch-row > div { display: grid; gap: 2px; }
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.mode { display: grid; gap: 8px; padding: 14px; border-radius: 16px; border: 2px solid var(--line); opacity: .65; }
+.mode.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); opacity: 1; }
+.mode-head { display: flex; justify-content: space-between; align-items: center; }
+.mode-head .icon { color: var(--accent); }
+@media (max-width: 800px) {
+  .settings-layout { grid-template-columns: 1fr; }
+  .settings-tabs { position: static; display: flex; overflow-x: auto; gap: 6px; scrollbar-width: none; }
+  .settings-tabs .nav-item { width: auto; white-space: nowrap; flex: none; }
+}

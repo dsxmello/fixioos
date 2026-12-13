@@ -68,6 +68,16 @@ pub enum Route {
     #[route("/store/:slug/p/:product")]
     StoreProduct { slug: String, product: String },
     #[redirect("/dashboard", || Route::Dashboard {})]
+    #[redirect("/login", || Route::Login {})]
+    #[redirect("/os/new", || Route::OsNew {})]
+    #[redirect("/definir-palavra-passe", || Route::ResetPassword {})]
+    #[redirect("/compatibility", || Route::Films {})]
+    #[redirect("/catalog/peliculas", || Route::Films {})]
+    #[redirect("/suppliers", || Route::Clients {})]
+    #[redirect("/activities", || Route::Notices {})]
+    #[redirect("/financial/movimentacoes", || Route::Financial {})]
+    #[redirect("/financial/historico", || Route::Financial {})]
+    #[redirect("/financial/relatorios", || Route::Financial {})]
     #[redirect("/calendar", || Route::Agenda {})]
     #[redirect("/inventory", || Route::Inventory {})]
     #[redirect("/financial", || Route::Financial {})]
@@ -243,5 +253,18 @@ fn Authed() -> Element {
             nav.replace(Route::Login {});
             rsx! {}
         }
+    }
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::Route;
+    use std::str::FromStr;
+
+    #[test]
+    fn links_do_app_antigo() {
+        assert!(Route::from_str("/os/new").ok() == Some(Route::OsNew {}));
+        assert!(Route::from_str("/dashboard").ok() == Some(Route::Dashboard {}));
+        assert!(Route::from_str("/os/abc").ok() == Some(Route::OsDetail { id: "abc".into() }));
     }
 }
