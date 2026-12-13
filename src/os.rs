@@ -291,7 +291,16 @@ fn ItemsEditor(items: Vec<OsItem>, on_change: EventHandler<Vec<OsItem>>) -> Elem
         }
         div { class: "row item-add",
             label { "Peça"
-                input { value: "{draft.read().name}", placeholder: "Ex.: Tela iPhone XR incell", oninput: move |e| draft.write().name = e.value() }
+                input { value: "{draft.read().name}", placeholder: "Ex.: Tela iPhone XR incell", list: "stock-parts", autocomplete: "off",
+                    oninput: move |e| draft.write().name = e.value() }
+            }
+            // Sugestões do estoque (o TS tinha um seletor de peças): escolher um produto liga a peça a ele
+            datalist { id: "stock-parts",
+                if let Some(Ok(ps)) = &*stock.read() {
+                    for pr in ps.iter().filter(|p| p.destination.as_deref() != Some("test")) {
+                        option { key: "{pr.id}", value: "{pr.name}", "{pr.stock_quantity.unwrap_or(0)} em estoque" }
+                    }
+                }
             }
             label { "Qtd"
                 input { r#type: "number", min: 1, value: "{draft.read().quantity}",
