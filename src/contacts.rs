@@ -124,14 +124,17 @@ fn Contacts(kind: &'static str) -> Element {
         main { class: "page",
             header { class: "page-head",
                 h1 { "{title}" }
-                nav { class: "chips",
-                    Link { class: if client { "chip active" } else { "chip" }, to: crate::Route::Clients {}, "Clientes" }
-                    Link { class: if client { "chip" } else { "chip active" }, to: crate::Route::Suppliers {}, "Fornecedores" }
-                }
-                button { onclick: move |_| editing.set(Some(Contact { kind: Some(kind.into()), ..Default::default() })), "+ Novo" }
+                button { class: "desktop-only", onclick: move |_| editing.set(Some(Contact { kind: Some(kind.into()), ..Default::default() })), "+ Novo" }
             }
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Tipo de cadastro",
+                Link { class: if client { "chip active" } else { "chip" }, to: crate::Route::Clients {}, "Clientes" }
+                Link { class: if client { "chip" } else { "chip active" }, to: crate::Route::Suppliers {}, "Fornecedores" }
+            }
+            button { class: "fab", aria_label: "Novo cadastro", onclick: move |_| editing.set(Some(Contact { kind: Some(kind.into()), ..Default::default() })),
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
             if let Some(c) = editing() {
-                form { class: "card form", onsubmit: save,
+                div { class: "modal-scrim", onclick: move |_| editing.set(None) }
+                form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Cadastro", onsubmit: save,
                     h2 { if c.id.is_empty() { "Novo cadastro" } else { "Editar cadastro" } }
                     Field { label: "Nome *", required: true, value: c.name.clone(), on_input: move |v| editing.write().as_mut().unwrap().name = v }
                     div { class: "row",
@@ -166,28 +169,47 @@ fn Contacts(kind: &'static str) -> Element {
                     }
                 }
             }
-            input { r#type: "search", class: "search", placeholder: "Buscar por nome, telefone ou documento", aria_label: "Buscar",
-                value: search, oninput: move |e| search.set(e.value()) }
+            div { class: "searchbar",
+                span { class: "icon", aria_hidden: "true", "search" }
+                input { r#type: "search", placeholder: "Buscar {title.to_lowercase()}...", aria_label: "Buscar por nome, telefone ou documento",
+                    value: search, oninput: move |e| search.set(e.value()) }
+            }
             match &*list.read() {
-                None => rsx! { p { "Carregando…" } },
-                Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
+                None => rsx! { div { class: "contact-grid", for i in 0..6 { div { key: "{i}", class: "card skeleton" } } } },
+                Some(Err(err)) => rsx! { p { class: "error", "{crate::ui::clean_err(err)}" } },
                 Some(Ok(items)) => {
                     let shown: Vec<&Contact> = items.iter().filter(|c| {
                         q.is_empty() || [Some(&c.name), c.phone.as_ref(), c.document.as_ref(), c.email.as_ref()]
                             .into_iter().flatten().any(|v| v.to_lowercase().contains(&q))
                     }).collect();
                     rsx! {
-                        if shown.is_empty() { p { class: "muted", "Nenhum cadastro encontrado." } }
-                        ul { class: "os-list",
+                        if shown.is_empty() {
+                            div { class: "empty-state card", span { class: "icon", aria_hidden: "true", if client { "group" } else { "store" } } p { "Nenhum cadastro encontrado." } }
+                        }
+                        ul { class: "contact-grid",
                             for c in shown {
-                                li { key: "{c.id}",
-                                    button { class: "card os plain", onclick: { let c = c.clone(); move |_| editing.set(Some(c.clone())) },
-                                        div { class: "os-head",
-                                            strong { "{c.name}" }
-                                            if let Some(cat) = &c.category { span { class: "badge", "{cat}" } }
+                                {
+                                    let phone: String = c.phone.clone().unwrap_or_default().chars().filter(|d| d.is_ascii_digit()).collect();
+                                    let initial = c.name.trim().chars().next().map(|x| x.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+                                    let line = match (&c.contact_name, client) {
+                                        (Some(n), false) if !n.is_empty() && *n != c.name => n.clone(),
+                                        _ => c.phone.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| "Sem telefone".into()),
+                                    };
+                                    rsx! {
+                                        li { key: "{c.id}", class: "contact-card",
+                                            button { class: "contact-main", onclick: { let c = c.clone(); move |_| editing.set(Some(c.clone())) },
+                                                span { class: "avatar", aria_hidden: "true", "{initial}" }
+                                                span { class: "todo-text",
+                                                    strong { "{c.name}" }
+                                                    small { class: "muted", "{line}"
+                                                        if c.cashback_balance.unwrap_or(0.0) > 0.0 { span { class: "pos", " · {brl(c.cashback_balance.unwrap_or(0.0))} cashback" } } }
+                                                }
+                                            }
+                                            if !phone.is_empty() {
+                                                a { class: "wa-btn", href: "https://wa.me/{crate::public::wa_phone(&phone)}", target: "_blank", rel: "noopener noreferrer", aria_label: "WhatsApp de {c.name}",
+                                                    span { class: "icon", aria_hidden: "true", "chat" } }
+                                            }
                                         }
-                                        if let Some(p) = &c.phone { p { "{p}" } }
-                                        if c.cashback_balance.unwrap_or(0.0) > 0.0 { p { "Cashback {brl(c.cashback_balance.unwrap_or(0.0))}" } }
                                     }
                                 }
                             }

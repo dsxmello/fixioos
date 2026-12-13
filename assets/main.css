@@ -565,3 +565,13 @@ button.block { width: 100%; }
 .icon.tile.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 .icon.tile.bad { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
 .pos { color: var(--ok); } .neg { color: var(--err); }
+/* --- Clientes / Fornecedores (igual ao TypeScript) --- */
+.contact-grid { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.contact-grid .skeleton { height: 70px; }
+.contact-card { display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 16px; background: color-mix(in srgb, var(--md-sys-color-surface-container) 60%, transparent); border: 1px solid var(--line); animation: item-in .35s var(--ease-dec) backwards; }
+.contact-card:hover { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.contact-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; min-height: 0; background: none; color: var(--fg); text-align: left; font-weight: 400; border-radius: 12px; }
+.contact-main strong { display: block; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avatar { width: 44px; height: 44px; flex: none; border-radius: 16px; display: grid; place-items: center; font-weight: 800; font-size: 1.1rem; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); }
+.wa-btn { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; background: #25d366; color: #fff; text-decoration: none; transition: scale .2s var(--ease-std), background-color .2s; }
+.wa-btn:hover { background: #20bd5a; } .wa-btn:active { scale: .92; }
