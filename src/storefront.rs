@@ -1107,4 +1107,23 @@ mod review_tests {
         let parsed: Vec<Testimonial> = serde_json::from_str(r#"[{"name":"Ana","text":"Ótimo","photoUrl":"https://x.test/a.jpg"}]"#).unwrap();
         assert_eq!((parsed[0].stars, parsed[0].photo_url.as_deref()), (5, Some("https://x.test/a.jpg")));
     }
+    /// Renderiza a seção de avaliações com dados de exemplo e confere o HTML.
+    #[cfg(feature = "server")]
+    #[test]
+    fn secao_de_avaliacoes_renderiza() {
+        let list: Vec<Testimonial> = (0..8).map(|i| Testimonial { name: format!("Cliente {i}"), stars: if i == 0 { 3 } else { 5 }, text: "Ótimo serviço".into(), ..Default::default() }).collect();
+        let mut dom = VirtualDom::new_with_props(Reviews, ReviewsProps { list, url: "https://exemplo.test/review".into() });
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("Avaliações"));
+        assert!(html.contains("4,8"), "média 4,75 arredondada: {html}");
+        assert!(html.contains("8 avaliações"));
+        assert_eq!(html.matches("class=\"card review\"").count(), 6, "mostra só 6 antes de Ver todas");
+        assert!(html.contains("Ver todas as 8 avaliações"));
+        assert!(html.contains("Avaliar no Google"));
+        // Sem depoimentos, a seção não aparece
+        let mut empty = VirtualDom::new_with_props(Reviews, ReviewsProps { list: vec![], url: String::new() });
+        empty.rebuild_in_place();
+        assert!(!dioxus::ssr::render(&empty).contains("Avaliações"));
+    }
 }

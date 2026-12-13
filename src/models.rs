@@ -136,7 +136,7 @@ pub struct OsFields {
 }
 
 /// OS completa (tela de detalhe e edição).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OsDetail {
     pub id: String,
     pub os_number: Option<i64>,

@@ -297,3 +297,35 @@ pub fn PhotoGrid(photos: Vec<String>) -> Element {
         }
     }
 }
+
+#[cfg(all(test, feature = "server"))]
+mod viewer_render_tests {
+    use super::*;
+    #[test]
+    fn visualizador_renderiza() {
+        let photos = vec!["https://x.test/1.jpg".to_string(), "https://x.test/2.jpg".into(), "https://x.test/3.jpg".into()];
+        #[component]
+        fn Root(photos: Vec<String>, start: usize) -> Element {
+            rsx! { ImageViewer { photos, start, on_close: |_| {} } }
+        }
+        let mut dom = VirtualDom::new_with_props(Root, RootProps { photos, start: 1 });
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("2 / 3"), "{html}");
+        assert!(html.contains("https://x.test/2.jpg"));
+        assert!(html.contains("Foto anterior") && html.contains("Próxima foto") && html.contains("Baixar foto"));
+        // Uma foto só: sem setas
+        let mut one = VirtualDom::new_with_props(Root, RootProps { photos: vec!["https://x.test/1.jpg".into()], start: 5 });
+        one.rebuild_in_place();
+        let h = dioxus::ssr::render(&one);
+        assert!(h.contains("1 / 1") && !h.contains("Próxima foto"));
+    }
+
+    #[test]
+    fn qr_renderiza() {
+        let mut dom = VirtualDom::new_with_props(crate::ui::Qr, crate::ui::QrProps { value: "https://x.test/store/loja-exemplo".into(), size: 120, label: "QR da loja".into() });
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("<svg") && html.contains("QR da loja"));
+    }
+}

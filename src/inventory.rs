@@ -532,3 +532,27 @@ mod group_tests {
         assert_eq!(f[1], ("or", "(line_name.is.null,line_name.eq.\"\")".to_string()));
     }
 }
+
+#[cfg(all(test, feature = "server"))]
+mod groups_render_tests {
+    use super::*;
+    #[test]
+    fn linhas_e_modelos_renderiza() {
+        let t = |l: Option<&str>, d: &str, s: &str| Template { line_name: l.map(String::from), device_name: d.into(), service_name: s.into(), ..Default::default() };
+        let items = vec![t(Some("Apple"), "iPhone 11", "Tela"), t(Some("Apple"), "iPhone 11", "Bateria"), t(Some("Apple"), "iPhone 12", "Tela"), t(None, "Genérico", "Limpeza")];
+        #[component]
+        fn Root(items: Vec<Template>) -> Element {
+            rsx! { CatalogGroups { items, on_done: |_| {} } }
+        }
+        let mut dom = VirtualDom::new_with_props(Root, RootProps { items });
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("Linhas e modelos"));
+        assert!(html.contains("Apple") && html.contains(" · 3 serviço(s)"));
+        assert!(html.contains("iPhone 11") && html.contains(" · 2"));
+        assert!(html.contains("Sem linha"));
+        assert!(html.contains("Excluir Modelo iPhone 12"));
+        // "Sem linha" pode ser excluída, mas não renomeada
+        assert!(!html.contains("Editar Linha Sem linha"));
+    }
+}

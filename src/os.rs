@@ -897,3 +897,33 @@ mod done_tests {
         assert!(m.starts_with("Olá, Ana! ") && m.contains("(OS #42)") && m.contains("R$ 350.00") && m.ends_with("/tracking/x"));
     }
 }
+
+#[cfg(all(test, feature = "server"))]
+mod form_render_tests {
+    use super::*;
+    use crate::models::{OsDetail, OsFields, OsItem};
+
+    #[component]
+    fn Root(os: OsDetail) -> Element {
+        rsx! { EditForm { os, on_saved: |_| {} } }
+    }
+
+    /// Formulário da OS com dados de exemplo: rótulos do TS, peça a encomendar e valor do serviço.
+    #[test]
+    fn formulario_da_os_renderiza() {
+        let mut f = OsFields { client_name: "Maria Exemplo".into(), device_model: "Moto G".into(), total_price: 250.0, ..Default::default() };
+        f.items = vec![OsItem { name: "Tela Moto G".into(), quantity: 1, unit_price: 0.0, cost: Some(90.0), on_order: Some(true),
+            procurement_status: Some("Aguardando Compra".into()), ..Default::default() }];
+        let os = OsDetail { id: "00000000-0000-0000-0000-000000000001".into(), status: "Aguardando Peça".into(), fields: f, ..Default::default() };
+        let mut dom = VirtualDom::new_with_props(Root, RootProps { os });
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        for label in ["Nome Completo *", "CPF ou RG", "Endereço do Cliente", "IMEI", "Acessórios (Capa, Chip, Cartão SD)", "Conector Carga", "Quanto você paga pela peça"] {
+            assert!(html.contains(label), "falta {label}");
+        }
+        assert!(html.contains("Maria Exemplo") && html.contains("Tela Moto G"));
+        // Peça só com custo: o valor do serviço continua visível e o custo não aparece sem permissão
+        assert!(html.contains("Valor do serviço"));
+        assert!(!html.contains("custo R$"));
+    }
+}
