@@ -98,7 +98,7 @@ pub struct Film {
     pub compat: String,
 }
 
-fn films() -> Vec<Film> {
+pub fn films() -> Vec<Film> {
     serde_json::from_str(include_str!("peliculas.json")).unwrap_or_default()
 }
 

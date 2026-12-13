@@ -18,6 +18,7 @@ mod os;
 #[cfg_attr(not(feature = "server"), allow(dead_code))] // parte das regras só roda no servidor
 mod pay;
 mod pdv;
+mod search;
 mod photos;
 mod public;
 mod push;

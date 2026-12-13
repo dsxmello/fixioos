@@ -62,7 +62,7 @@ pub fn build_charts(txs: &[Tx], today: &str, tz: &str) -> (Vec<Point>, Vec<Point
         let Some(dn) = days_from_civil(&day) else { continue };
         let income = tx.kind_type == "income";
         let profit = if income { tx.net_profit.unwrap_or(tx.amount) } else { -tx.amount };
-        let mut add = |tot: &mut Totals| {
+        let add = |tot: &mut Totals| {
             if income { tot.revenue += tx.amount } else { tot.expenses += tx.amount }
             tot.profit += profit;
         };

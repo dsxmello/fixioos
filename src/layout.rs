@@ -163,6 +163,7 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                     }
                     span { class: "icon", aria_hidden: "true", "chevron_right" }
                 }
+                crate::search::SmartSearch {}
                 nav {
                     NavGroup { id: Group::Hoje, label: "Hoje",
                         Item { to: Route::Dashboard {}, icon: "space_dashboard", label: "Visão Geral" }
