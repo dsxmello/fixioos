@@ -106,7 +106,14 @@ pub async fn save_settings(s: Settings) -> Result<(), ServerFnError> {
         "service_pickup": p.service_pickup.unwrap_or(false), "service_pickup_fee": p.service_pickup_fee.unwrap_or(0.0),
         "business_type": opt(&p.business_type), "google_reviews_url": opt(&p.google_reviews_url),
     }))
-    .await
+    .await?;
+    // A vitrine lê o link de avaliação da configuração da loja (como o TS grava)
+    let rows: Vec<serde_json::Value> = db.get("stores", &[("select", "config".into()), ("owner_id", format!("eq.{tenant}"))]).await?;
+    if let Some(mut config) = rows.into_iter().next().map(|r| r["config"].clone()).filter(|c| c.is_object()) {
+        config["googleReviewsUrl"] = json!(review);
+        db.patch_by("stores", "owner_id", &tenant, &json!({ "config": config })).await?;
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

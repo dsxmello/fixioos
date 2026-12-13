@@ -758,3 +758,24 @@ html.dark .flag-warn { color: #fbbf24; } html.dark .flag-ok2 { color: #34d399; }
 .quote-done .stack > * { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; border-radius: 12px; }
 .btn.ok-btn { background: #059669; color: #fff; font-weight: 800; text-decoration: none; }
 .btn.ok-btn:hover { background: #047857; }
+/* --- Depoimentos e avaliações da loja (igual ao TS) --- */
+.testimonials { display: grid; gap: 10px; }
+.testimonial-row { display: grid; gap: 8px; padding: 10px; border-radius: 12px; background: var(--md-sys-color-surface-container); }
+.testimonial-row .row { align-items: center; }
+.reviews { display: grid; gap: 16px; padding-top: 16px; }
+.reviews-grid { display: grid; gap: 16px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 900px) { .reviews-grid { grid-template-columns: 340px 1fr; } .reviews-summary { position: sticky; top: 96px; } }
+.reviews-summary { display: grid; gap: 16px; grid-template-columns: auto 1fr; align-items: center; }
+.reviews-summary .btn { grid-column: 1 / -1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.reviews-score { text-align: center; display: grid; gap: 4px; }
+.reviews-score .big { font-size: 3rem; font-weight: 800; line-height: 1; margin: 0; }
+.stars { color: #fbbf24; letter-spacing: 2px; }
+.reviews-dist { display: grid; gap: 6px; font-size: .75rem; color: var(--muted); }
+.dist-row { display: flex; align-items: center; gap: 8px; }
+.dist-row .bar { flex: 1; height: 8px; border-radius: 999px; background: var(--md-sys-color-surface-container-high); overflow: hidden; }
+.dist-row .fill { height: 100%; border-radius: 999px; background: #fbbf24; }
+.reviews-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.review { display: grid; gap: 8px; }
+.review-head { display: flex; align-items: center; gap: 10px; }
+.review-head img.avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+.review p { margin: 0; font-size: .9rem; }

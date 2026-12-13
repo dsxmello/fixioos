@@ -54,6 +54,37 @@ pub struct StoreInfo {
     pub reference_point: String,
     #[serde(default)]
     pub neighborhoods: String,
+    #[serde(default)]
+    pub testimonials: Vec<Testimonial>,
+    #[serde(default)]
+    pub reviews_url: String,
+}
+
+/// Depoimento de cliente cadastrado pela loja (config.testimonials do TS).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Testimonial {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "five")]
+    pub stars: u8,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub date: Option<String>,
+    #[serde(default, rename = "photoUrl")]
+    pub photo_url: Option<String>,
+}
+
+fn five() -> u8 {
+    5
+}
+
+/// Média e quantidade das avaliações (reviewStats do TS).
+pub fn review_stats(ts: &[Testimonial]) -> (usize, f64) {
+    let n = ts.len();
+    (n, if n == 0 { 0.0 } else { ts.iter().map(|t| f64::from(t.stars)).sum::<f64>() / n as f64 })
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -164,6 +195,11 @@ fn store_info(v: &serde_json::Value) -> StoreInfo {
         hero: safe_url(&s("heroImageUrl")),
         reference_point: s("referencePoint"),
         neighborhoods: s("neighborhoods"),
+        testimonials: serde_json::from_value::<Vec<Testimonial>>(c["testimonials"].clone()).unwrap_or_default().into_iter()
+            .filter(|t| !t.name.trim().is_empty() || !t.text.trim().is_empty())
+            .map(|mut t| { t.stars = t.stars.clamp(1, 5); t.photo_url = t.photo_url.map(|u| safe_url(&u)).filter(|u| !u.is_empty()); t })
+            .take(30).collect(),
+        reviews_url: safe_url(&s("googleReviewsUrl")),
     }
 }
 
@@ -344,6 +380,7 @@ pub fn Store(slug: String) -> Element {
                             }
                         }
                         RequestForm { slug: slug.clone(), source: "loja", reference: "", device: "", service: "" }
+                        Reviews { list: p.store.testimonials.clone(), url: p.store.reviews_url.clone() }
                         section { class: "card",
                             if !p.store.about.is_empty() { h2 { "Sobre" } p { "{p.store.about}" } }
                             if !p.store.address.is_empty() { p { strong { "Endereço: " } "{p.store.address}" } }
@@ -524,6 +561,8 @@ pub struct MyStore {
     pub reference_point: String,
     #[serde(default)]
     pub neighborhoods: String,
+    #[serde(default)]
+    pub testimonials: Vec<Testimonial>,
     pub show_products: bool,
     pub show_services: bool,
     pub price_mode: String,
@@ -554,6 +593,7 @@ pub async fn my_store() -> Result<MyStore, ServerFnError> {
         hero: i.hero,
         reference_point: i.reference_point,
         neighborhoods: i.neighborhoods,
+        testimonials: i.testimonials,
         show_products: c["storefront"]["products"].as_bool().unwrap_or(true),
         show_services: c["storefront"]["services"].as_bool().unwrap_or(true),
         price_mode: c["publicPriceMode"].as_str().unwrap_or("from").into(),
@@ -572,6 +612,8 @@ pub async fn save_store(s: MyStore) -> Result<(), ServerFnError> {
     let texts = [&s.name, &s.tagline, &s.address, &s.whatsapp, &s.instagram, &s.hours, &s.maps_url, &s.hero, &s.reference_point, &s.neighborhoods];
     if s.name.trim().is_empty() || texts.iter().any(|t| !text_ok(t, 300)) || !text_ok(&s.about, 3000) || !text_ok(&s.warranty, 2000)
         || !matches!(s.price_mode.as_str(), "from" | "consult")
+        || s.testimonials.len() > 30
+        || s.testimonials.iter().any(|t| !text_ok(&t.name, 80) || !text_ok(&t.text, 500) || !(1..=5).contains(&t.stars) || !text_ok(t.date.as_deref().unwrap_or(""), 40))
     {
         return Err(fail("Dados inválidos."));
     }
@@ -590,6 +632,11 @@ pub async fn save_store(s: MyStore) -> Result<(), ServerFnError> {
         ("openingHours", json!(s.hours.trim())), ("warrantyText", json!(s.warranty.trim())),
         ("googleMapsUrl", json!(safe_url(s.maps_url.trim()))), ("heroImageUrl", json!(safe_url(s.hero.trim()))),
         ("referencePoint", json!(s.reference_point.trim())), ("neighborhoods", json!(s.neighborhoods.trim())),
+        ("testimonials", json!(s.testimonials.iter().filter(|t| !t.name.trim().is_empty() || !t.text.trim().is_empty()).map(|t| json!({
+            "id": if t.id.is_empty() { uuid::Uuid::new_v4().simple().to_string() } else { t.id.chars().take(40).collect() },
+            "name": t.name.trim(), "stars": t.stars, "text": t.text.trim(), "date": t.date.as_deref().map(str::trim).filter(|d| !d.is_empty()),
+            "photoUrl": t.photo_url.as_deref().map(safe_url).filter(|u| !u.is_empty()),
+        })).collect::<Vec<_>>())),
         ("storefront", json!({ "products": s.show_products, "services": s.show_services })),
         ("publicPriceMode", json!(s.price_mode)), ("ownerUserId", json!(tenant)),
     ] {
@@ -892,6 +939,29 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
             div { class: "row", {t!("Ponto de referência", reference_point)} {t!("Bairros atendidos", neighborhoods)} }
             div { class: "row", {t!("Link do Google Maps", maps_url)} {t!("Imagem de capa (link https)", hero)} }
             Area { label: "Texto de garantia", value: st.read().warranty.clone(), on_input: move |v| st.write().warranty = v }
+            fieldset { class: "testimonials",
+                legend { "Depoimentos" }
+                p { class: "muted small", "Avaliações de clientes reais. Aparecem na página da loja com a média de estrelas." }
+                if st.read().testimonials.is_empty() { p { class: "muted small", "Nenhum depoimento ainda." } }
+                for (i, tm) in st.read().testimonials.clone().into_iter().enumerate() {
+                    div { key: "{i}", class: "testimonial-row",
+                        div { class: "row",
+                            input { aria_label: "Nome do cliente", placeholder: "Nome do cliente", value: "{tm.name}", oninput: move |e| st.write().testimonials[i].name = e.value() }
+                            select { aria_label: "Estrelas", value: "{tm.stars}", onchange: move |e| st.write().testimonials[i].stars = e.value().parse().unwrap_or(5),
+                                for n in (1u8..=5).rev() { option { value: "{n}", selected: tm.stars == n, "{n} ★" } }
+                            }
+                            input { aria_label: "Quando", placeholder: "Há 1 semana", value: "{tm.date.clone().unwrap_or_default()}", oninput: move |e| st.write().testimonials[i].date = Some(e.value()) }
+                            button { r#type: "button", class: "round danger", aria_label: "Remover depoimento", onclick: move |_| { st.write().testimonials.remove(i); },
+                                span { class: "icon", aria_hidden: "true", "delete" } }
+                        }
+                        input { aria_label: "O que o cliente disse", placeholder: "O que o cliente disse", value: "{tm.text}", oninput: move |e| st.write().testimonials[i].text = e.value() }
+                    }
+                }
+                if st.read().testimonials.len() < 30 {
+                    button { r#type: "button", class: "tonal small", onclick: move |_| st.write().testimonials.push(Testimonial { stars: 5, ..Default::default() }),
+                        span { class: "icon", aria_hidden: "true", "add" } " Adicionar" }
+                }
+            }
             fieldset { legend { "O que mostrar" }
                 label { class: "check", input { r#type: "checkbox", checked: st.read().is_public, onchange: move |e| st.write().is_public = e.checked() } "Loja publicada" }
                 label { class: "check", input { r#type: "checkbox", checked: st.read().show_products, onchange: move |e| st.write().show_products = e.checked() } "Produtos da vitrine" }
@@ -938,5 +1008,74 @@ mod tests {
         assert!(valid_slug("minha-loja") && !valid_slug("Minha Loja") && !valid_slug("ab"));
         assert_eq!(safe_url("javascript:alert(1)"), "");
         assert_eq!(safe_url("https://x.com/a.jpg"), "https://x.com/a.jpg");
+    }
+}
+
+/// Seção "Avaliações" da vitrine (StoreReviews do TS): média, distribuição e depoimentos.
+#[component]
+fn Reviews(list: Vec<Testimonial>, url: String) -> Element {
+    let mut all = use_signal(|| false);
+    if list.is_empty() {
+        return rsx! {};
+    }
+    let (count, avg) = review_stats(&list);
+    let avg_txt = format!("{avg:.1}").replace('.', ",");
+    let dist: Vec<(u8, usize)> = (1..=5).rev().map(|n| (n, list.iter().filter(|t| t.stars == n).count())).collect();
+    let shown: Vec<Testimonial> = if all() { list.clone() } else { list.iter().take(6).cloned().collect() };
+    let stars = |v: f64| (1..=5).map(|i| if f64::from(i) <= v.round() { '★' } else { '☆' }).collect::<String>();
+    rsx! {
+        section { id: "avaliacoes", class: "reviews",
+            h2 { "Avaliações" }
+            div { class: "reviews-grid",
+                div { class: "card reviews-summary",
+                    div { class: "reviews-score",
+                        p { class: "big", "{avg_txt}" }
+                        span { class: "stars", aria_label: "{avg:.1} de 5 estrelas", "{stars(avg)}" }
+                        small { class: "muted", "{count} " if count == 1 { "avaliação" } else { "avaliações" } }
+                    }
+                    div { class: "reviews-dist",
+                        for (n, c) in dist {
+                            div { key: "{n}", class: "dist-row",
+                                span { "{n}" }
+                                div { class: "bar", div { class: "fill", style: "width: {c * 100 / count}%" } }
+                            }
+                        }
+                    }
+                    if !url.is_empty() {
+                        a { class: "btn secondary block", href: "{url}", target: "_blank", rel: "noopener noreferrer",
+                            span { class: "icon", aria_hidden: "true", "rate_review" } " Avaliar no Google" }
+                    }
+                }
+                div { class: "reviews-list",
+                    for (i, t) in shown.iter().enumerate() {
+                        div { key: "{i}", class: "card review",
+                            div { class: "review-head",
+                                if let Some(ph) = &t.photo_url { img { class: "avatar", src: "{ph}", alt: "" } }
+                                else { span { class: "avatar", aria_hidden: "true", "{t.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()}" } }
+                                div { strong { "{t.name}" } if let Some(d) = &t.date { small { class: "muted", " · {d}" } } }
+                            }
+                            span { class: "stars", aria_label: "{t.stars} de 5 estrelas", "{stars(f64::from(t.stars))}" }
+                            if !t.text.is_empty() { p { "{t.text}" } }
+                        }
+                    }
+                    if list.len() > 6 && !all() {
+                        button { r#type: "button", class: "secondary", onclick: move |_| all.set(true), "Ver todas as {count} avaliações" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    #[test]
+    fn media_das_avaliacoes() {
+        let t = |s| Testimonial { stars: s, name: "Cliente".into(), ..Default::default() };
+        assert_eq!(review_stats(&[]), (0, 0.0));
+        assert_eq!(review_stats(&[t(5), t(4), t(3)]), (3, 4.0));
+        let parsed: Vec<Testimonial> = serde_json::from_str(r#"[{"name":"Ana","text":"Ótimo","photoUrl":"https://x.test/a.jpg"}]"#).unwrap();
+        assert_eq!((parsed[0].stars, parsed[0].photo_url.as_deref()), (5, Some("https://x.test/a.jpg")));
     }
 }
