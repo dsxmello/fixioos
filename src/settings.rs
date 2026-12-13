@@ -32,9 +32,11 @@ pub struct StoreProfile {
     pub service_on_site_fee: Option<f64>,
     pub service_pickup: Option<bool>,
     pub service_pickup_fee: Option<f64>,
+    pub business_type: Option<String>,
+    pub google_reviews_url: Option<String>,
 }
 
-const PROFILE_COLS: &str = "store_name,phone,whatsapp,email,cnpj,address,cep,city,state,opening_hours,instagram,about_text,technician_name,warranty_terms_text,cashback_percent,welcome_cashback_bonus,technician_description,warranty_days,max_installments,default_margin,default_labor,service_in_store,service_on_site,service_on_site_fee,service_pickup,service_pickup_fee";
+const PROFILE_COLS: &str = "store_name,phone,whatsapp,email,cnpj,address,cep,city,state,opening_hours,instagram,about_text,technician_name,warranty_terms_text,cashback_percent,welcome_cashback_bonus,technician_description,warranty_days,max_installments,default_margin,default_labor,service_in_store,service_on_site,service_on_site_fee,service_pickup,service_pickup_fee,business_type,google_reviews_url";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
@@ -67,7 +69,12 @@ pub async fn save_settings(s: Settings) -> Result<(), ServerFnError> {
     use crate::api::{db::*, sb::fail};
     use serde_json::json;
     let p = &s.profile;
-    let texts = [&p.store_name, &p.phone, &p.whatsapp, &p.email, &p.cnpj, &p.cep, &p.city, &p.state, &p.instagram, &p.technician_name];
+    let texts = [&p.store_name, &p.phone, &p.whatsapp, &p.email, &p.cnpj, &p.cep, &p.city, &p.state, &p.instagram, &p.technician_name, &p.business_type];
+    // Link de avaliação vai para clientes: só https
+    let review = p.google_reviews_url.as_deref().unwrap_or("").trim();
+    if !review.is_empty() && (!review.starts_with("https://") || !text_ok(review, 500)) {
+        return Err(fail("O link de avaliação do Google precisa começar com https://"));
+    }
     if texts.iter().any(|v| !text_ok(v.as_deref().unwrap_or(""), 200))
         || [&p.address, &p.opening_hours].iter().any(|v| !text_ok(v.as_deref().unwrap_or(""), 500))
         || [&p.about_text, &p.warranty_terms_text, &p.technician_description].iter().any(|v| !text_ok(v.as_deref().unwrap_or(""), 5000))
@@ -97,6 +104,7 @@ pub async fn save_settings(s: Settings) -> Result<(), ServerFnError> {
         "default_labor": p.default_labor.unwrap_or(0.0), "service_in_store": p.service_in_store.unwrap_or(true),
         "service_on_site": p.service_on_site.unwrap_or(false), "service_on_site_fee": p.service_on_site_fee.unwrap_or(0.0),
         "service_pickup": p.service_pickup.unwrap_or(false), "service_pickup_fee": p.service_pickup_fee.unwrap_or(0.0),
+        "business_type": opt(&p.business_type), "google_reviews_url": opt(&p.google_reviews_url),
     }))
     .await
 }
@@ -390,14 +398,44 @@ fn ProfileForm(initial: Settings, tab: Tab) -> Element {
             match tab {
                 Tab::Store => rsx! {
                     section { class: "card form",
-                        h2 { "Dados da Loja" }
+                        h2 { "Identidade" }
+                        p { class: "muted small", "Nome e dados legais. Aparecem na loja online, nas OS e nos recibos." }
                         {f!("Nome da loja", store_name)}
-                        div { class: "row", {f!("Telefone", phone, "tel")} {f!("WhatsApp", whatsapp, "tel")} {f!("E-mail", email, "email")} }
-                        div { class: "row", {f!("CNPJ", cnpj)} {f!("Instagram", instagram)} }
-                        {f!("Endereço", address)}
-                        div { class: "row", {f!("CEP", cep)} {f!("Cidade", city)} {f!("UF", state)} }
-                        {f!("Horário de funcionamento", opening_hours)}
+                        div { class: "row", {f!("CNPJ (opcional)", cnpj)} {f!("Ramo de atuação", business_type)} }
                         Area { label: "Sobre a loja", value: s(&p.about_text), on_input: move |v| st.write().profile.about_text = Some(v) }
+                    }
+                    section { class: "card form",
+                        h2 { "Contato" }
+                        p { class: "muted small", "Como os clientes falam com você" }
+                        div { class: "row", {f!("WhatsApp (com DDD)", whatsapp, "tel")} {f!("Telefone fixo", phone, "tel")} }
+                        div { class: "row", {f!("E-mail", email, "email")} {f!("Instagram", instagram)} }
+                        {f!("Horário de funcionamento", opening_hours)}
+                    }
+                    section { class: "card form",
+                        h2 { "Endereço" }
+                        p { class: "muted small", "Onde os clientes levam os aparelhos. O CEP preenche o resto." }
+                        Field { label: "CEP", value: s(&p.cep), on_input: move |v: String| {
+                            st.write().profile.cep = Some(v.clone());
+                            let d: String = v.chars().filter(char::is_ascii_digit).collect();
+                            if d.len() == 8 {
+                                spawn(async move {
+                                    let js = format!("try {{ const r = await fetch('https://viacep.com.br/ws/{d}/json/'); const j = await r.json(); return j.erro ? null : j; }} catch (e) {{ return null; }}");
+                                    if let Ok(j) = document::eval(&js).await {
+                                        let g = |k: &str| j[k].as_str().filter(|x| !x.is_empty()).map(String::from);
+                                        if g("localidade").is_some() {
+                                            let addr = [g("logradouro"), g("bairro")].into_iter().flatten().collect::<Vec<_>>().join(", ");
+                                            let mut w = st.write();
+                                            if !addr.is_empty() { w.profile.address = Some(addr); }
+                                            w.profile.city = g("localidade");
+                                            w.profile.state = g("uf");
+                                        }
+                                    }
+                                });
+                            }
+                        } }
+                        {f!("Rua, número e bairro", address)}
+                        div { class: "row", {f!("Cidade", city)} {f!("UF", state)} }
+                        {f!("Link de avaliação do Google", google_reviews_url, "url")}
                     }
                 },
                 Tab::Print => rsx! {
