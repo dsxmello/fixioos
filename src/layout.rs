@@ -12,6 +12,11 @@ pub struct Me {
     pub color: String,
     pub dark: bool,
     pub admin: bool,
+    /// "owner" ou "member" na loja atual
+    pub role: String,
+    /// Lojas do login: (id, nome, papel), para trocar de loja
+    pub stores: Vec<(String, String, String)>,
+    pub tenant: String,
 }
 
 pub const THEMES: [(&str, &str); 11] = [
@@ -49,6 +54,14 @@ pub async fn me() -> Result<Me, ServerFnError> {
     let meta = |k: &str| u.user_metadata[k].as_str().map(str::to_string);
     let name = meta("full_name").or_else(|| meta("name")).or_else(|| u.email.as_deref().and_then(|e| e.split('@').next()).map(str::to_string)).unwrap_or_default();
     let first = name.split_whitespace().next().unwrap_or_default().to_string();
+    #[derive(Deserialize, Default)]
+    struct Ctx {
+        role: Option<String>,
+        #[serde(default)]
+        tenants: Vec<crate::settings::TenantRef>,
+    }
+    // Banco sem a migração de equipe: o login é dono da própria loja
+    let ctx: Ctx = db.rpc("my_team_context", &serde_json::json!({})).await.unwrap_or_default();
     let p = p.as_ref();
     Ok(Me {
         name: first,
@@ -57,6 +70,9 @@ pub async fn me() -> Result<Me, ServerFnError> {
         color: theme_or_default(p.and_then(|p| p.primary_color.as_deref()).unwrap_or_default()).into(),
         dark: p.and_then(|p| p.theme_preference.as_deref()) == Some("dark"),
         admin: p.and_then(|p| p.role.as_deref()) == Some("ADMIN"),
+        role: ctx.role.unwrap_or_else(|| "owner".into()),
+        stores: ctx.tenants.into_iter().map(|t| (t.tenant_id, t.name.unwrap_or_else(|| "Minha loja".into()), t.role.unwrap_or_default())).collect(),
+        tenant,
     })
 }
 
@@ -84,6 +100,7 @@ var m=navigator.deviceMemory,c=navigator.hardwareConcurrency||4,mob=/Android|iPh
 if(typeof m==='number')w=m<4||c<4||(mob&&m<=4);else if(/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){var v=navigator.userAgent.match(/OS (\\d+)_/);w=c<=4||(v&&+v[1]<=14);}else w=c<4;
 var n=navigator.connection;w=!!(w||(n&&(n.saveData||['slow-2g','2g','3g'].indexOf(n.effectiveType)>=0)));window.__fxWeak=w;
 var p=localStorage.getItem('fx_perf')||'auto';r.classList.toggle('low-end',p==='on'||(p==='auto'&&w));
+var hp=history.pushState;history.pushState=function(){r.dataset.nav='forward';return hp.apply(this,arguments)};addEventListener('popstate',function(){r.dataset.nav='back'});
 var sc=+localStorage.getItem('fixio_theme_scale');if(sc>=70&&sc<=130&&sc!==100)r.style.fontSize=sc+'%';
 if(localStorage.getItem('fixio_theme_font')==='system')r.classList.add('font-system');})();";
 
@@ -171,6 +188,11 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
         }
     });
     let m = me.read().as_ref().and_then(|r| r.as_ref().ok()).cloned().unwrap_or_default();
+    let mut account = use_signal(|| false);
+    let page_key = cur.to_string();
+    let role_label = |r: &str| if r == "owner" { "Dono" } else { "Funcionário" };
+    let can_switch = m.stores.len() > 1;
+    let sub = format!("{} · {}", if m.store.is_empty() { "Minha loja" } else { &m.store }, role_label(&m.role));
     rsx! {
         div { class: if open() { "shell menu-open" } else { "shell" },
             nav { class: "bottom-nav", aria_label: "Atalhos",
@@ -185,13 +207,13 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
             }
             div { class: "scrim", onclick: move |_| open.set(false) }
             aside { class: "sidebar", aria_label: "Menu",
-                Link { class: "store-card", to: Route::SettingsPage {},
+                button { class: "store-card", aria_haspopup: "dialog", onclick: move |_| account.set(true),
                     if let Some(l) = &m.logo { img { class: "avatar", src: "{l}", alt: "" } } else { span { class: "avatar", "{initials(&m.store)}" } }
                     span { class: "who",
                         strong { if m.name.is_empty() { "Minha conta" } else { "{m.name}" } }
-                        small { "{m.store}" }
+                        small { "{sub}" }
                     }
-                    span { class: "icon", aria_hidden: "true", "chevron_right" }
+                    span { class: "icon", aria_hidden: "true", if can_switch { "unfold_more" } else { "chevron_right" } }
                 }
         button { class: "search-btn", onclick: move |_| search.set(true), aria_haspopup: "dialog",
             span { class: "icon", aria_hidden: "true", "search" }
@@ -234,7 +256,15 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                     span { "Sair da Conta" }
                 }
             }
-            div { class: "content", Outlet::<Route> {} }
+            div { class: "content",
+                // A chave muda a cada rota: o bloco é recriado e a animação de entrada roda
+                for k in std::iter::once(page_key) {
+                    div { key: "{k}", class: "page-enter", Outlet::<Route> {} }
+                }
+            }
+            if account() {
+                AccountSheet { me: m.clone(), on_close: move |_| account.set(false) }
+            }
             crate::search::SmartSearch { open: search }
         }
     }
@@ -354,5 +384,63 @@ mod tests {
         assert_eq!(super::theme_or_default("orange"), "orange");
         assert_eq!(super::theme_or_default("#65558F"), "purple");
         assert_eq!(super::initials("Loja Exemplo"), "LE");
+    }
+}
+
+/// "Sua conta": loja e papel atuais e, com mais de uma loja, a troca de loja (como no TS).
+#[component]
+fn AccountSheet(me: Me, on_close: EventHandler<()>) -> Element {
+    let mut switching = use_signal(|| None::<String>);
+    let mut error = use_signal(|| None::<String>);
+    let select = move |id: String, current: bool| async move {
+        if current {
+            on_close.call(());
+            return;
+        }
+        error.set(None);
+        switching.set(Some(id.clone()));
+        match crate::settings::switch_store(id).await {
+            // Recarrega do zero para não misturar dados das duas lojas
+            Ok(()) => { let _ = document::eval("location.assign('/painel')"); }
+            Err(e) => {
+                error.set(Some(crate::ui::clean_err(&e)));
+                switching.set(None);
+            }
+        }
+    };
+    rsx! {
+        div { class: "modal-scrim", onclick: move |_| if switching().is_none() { on_close.call(()) } }
+        div { class: "card form sheet account-sheet", role: "dialog", aria_modal: "true", aria_label: "Sua conta",
+            h2 { "Sua conta" }
+            p { strong { if me.name.is_empty() { "Minha conta" } else { "{me.name}" } } }
+            if me.stores.len() > 1 {
+                h3 { class: "eyebrow", "Trocar de loja" }
+                for (id, name, role) in me.stores.clone() {
+                    {
+                        let current = id == me.tenant;
+                        let busy = switching().as_deref() == Some(id.as_str());
+                        let letter = name.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+                        let role_txt = if role == "owner" { "Dono" } else { "Funcionário" };
+                        let id2 = id.clone();
+                        rsx! {
+                            button { key: "{id}", r#type: "button", class: if current { "store-option current" } else { "store-option" },
+                                disabled: switching().is_some(), aria_current: if current { "true" } else { "false" },
+                                onclick: move |_| select(id2.clone(), current),
+                                span { class: "letter", "{letter}" }
+                                span { class: "who", strong { "{name}" } small { "{role_txt}" } }
+                                span { class: if busy { "icon spin" } else { "icon" }, aria_hidden: "true",
+                                    if busy { "progress_activity" } else if current { "check_circle" } else { "chevron_right" } }
+                            }
+                        }
+                    }
+                }
+                crate::ui::ErrorMsg { error: error() }
+                p { class: "muted", small { "Cada loja tem os próprios dados e equipe. Ao trocar, o app recarrega na loja escolhida." } }
+            }
+            div { class: "actions",
+                Link { class: "btn secondary", to: Route::SettingsPage {}, onclick: move |_| on_close.call(()), "Configurações" }
+                button { r#type: "button", class: "secondary", onclick: move |_| on_close.call(()), "Fechar" }
+            }
+        }
     }
 }

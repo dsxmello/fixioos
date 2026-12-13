@@ -739,7 +739,8 @@ fn TeamTab() -> Element {
     };
     let switch = move |id: String| async move {
         match switch_store(id).await {
-            Ok(()) => team.restart(),
+            // Recarrega do zero para não misturar dados das duas lojas
+            Ok(()) => { let _ = document::eval("location.assign('/painel')"); }
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };

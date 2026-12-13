@@ -527,7 +527,14 @@ button:active:not(:disabled) .icon, .nav-item:active .icon { scale: .85; }
 .switch, .switch span { transition: background-color .25s var(--ease-std), transform .3s var(--ease-std), scale .2s var(--ease-std); }
 .switch:active span { scale: 1.15; }
 /* Entrada da tela e dos cartões (só opacidade/translate no item, para não afetar elementos fixos) */
-.content > main { animation: fade-in .25s var(--ease-dec) backwards; }
+/* Transição de página: Material 3 "Shared Axis X", como no TS. Voltar desliza do outro lado. */
+@keyframes page-from-right { from { transform: translate3d(clamp(24px, 6vw, 64px), 0, 0); } to { transform: none; } }
+@keyframes page-from-left { from { transform: translate3d(calc(-1 * clamp(24px, 6vw, 64px)), 0, 0); } to { transform: none; } }
+@keyframes page-fade { from { opacity: 0; } to { opacity: 1; } }
+.page-enter { animation: page-from-right 350ms cubic-bezier(0.05, 0.7, 0.1, 1) both, page-fade 210ms cubic-bezier(0.2, 0, 0, 1) both; }
+:root[data-nav=back] .page-enter { animation-name: page-from-left, page-fade; }
+@media (prefers-reduced-motion: reduce) { .page-enter, :root[data-nav=back] .page-enter { animation: page-fade 150ms linear both; } }
+.low-end .page-enter, .low-end[data-nav=back] .page-enter { animation: page-fade 150ms linear both; }
 .os-grid > li, .product-grid > li, .os-list > li, .todo-row, .board-card { animation: item-in .35s var(--ease-dec) backwards; }
 .os-grid > li:nth-child(2), .product-grid > li:nth-child(2), .os-list > li:nth-child(2) { animation-delay: 30ms; }
 .os-grid > li:nth-child(3), .product-grid > li:nth-child(3), .os-list > li:nth-child(3) { animation-delay: 60ms; }
@@ -801,3 +808,26 @@ html.dark .flag-warn { color: #fbbf24; } html.dark .flag-ok2 { color: #34d399; }
 .dot-err { background: var(--err); }
 .quote-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; } .quote-actions .round { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; }
 .review-photo { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; border: 1px solid var(--line); background: var(--card); cursor: pointer; } .review-photo img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Vidro (blur) nos mesmos lugares do TS. .low-end já desliga todo backdrop-filter. */
+.modal-scrim { -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.menu-open .scrim { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.viewer { -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+.viewer .round { -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.search-modal { background: color-mix(in srgb, var(--card) 90%, transparent); -webkit-backdrop-filter: blur(40px); backdrop-filter: blur(40px); }
+
+/* Sua conta / troca de loja */
+button.store-card { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.account-sheet .eyebrow { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 8px 0 0; }
+.store-option { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border-radius: 16px; border: 1px solid var(--line); background: transparent; color: var(--fg); text-align: left; font: inherit; cursor: pointer; }
+.store-option:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.store-option.current { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.store-option:disabled { opacity: .6; cursor: default; }
+.store-option .letter { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 16px; display: grid; place-items: center; font-weight: 800; font-size: 1.1rem; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.store-option.current .letter { background: var(--accent); color: var(--md-sys-color-on-primary, #fff); }
+.store-option .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.store-option .who strong, .store-option .who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.store-option .icon { color: var(--muted); }
+.store-option.current .icon, .store-option .icon.spin { color: var(--accent); }
+.icon.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
