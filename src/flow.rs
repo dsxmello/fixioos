@@ -357,7 +357,14 @@ pub fn Board() -> Element {
                                                             }
                                                             Link { class: "board-link", to: Route::OsDetail { id: os.id.clone() }, strong { "{os.device_model}" } }
                                                             span { class: "os-client clamp", "{os.client_name}" }
-                                                            if os.total_price > 0.0 { span { class: "os-price", "{brl(os.total_price)}" } }
+                                                            div { class: "between",
+                                                                if os.total_price > 0.0 { span { class: "os-price", "{brl(os.total_price)}" } } else { span {} }
+                                                                span { class: "card-flags",
+                                                                    if os.status == "Pago" { span { class: "icon flag-ok", role: "img", aria_label: "OS paga", title: "OS paga", "paid" } }
+                                                                    if os.pending_parts() { span { class: "icon flag-warn", role: "img", aria_label: "Peça de encomenda pendente", title: "Peça de encomenda pendente", "local_shipping" } }
+                                                                    if os.approved_by_client == Some(true) { span { class: "icon flag-ok2", role: "img", aria_label: "Orçamento aprovado pelo cliente", title: "Orçamento aprovado pelo cliente", "check_circle" } }
+                                                                }
+                                                            }
                                                             if col != "Entregue" {
                                                                 select { class: "move", aria_label: "Mover OS #{os.os_number.unwrap_or_default()}", value: "",
                                                                     onchange: { let id = os.id.clone(); move |e: FormEvent| { if !e.value().is_empty() { spawn(move_to((id.clone(), e.value()))); } } },

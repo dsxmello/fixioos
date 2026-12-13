@@ -35,7 +35,7 @@ pub fn device_icon(model: &str) -> &'static str {
 pub const PAYMENT_STATUSES: [&str; 2] = ["Entregue", "Pago"];
 
 /// Linha da listagem de OS.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OsSummary {
     pub id: String,
     pub os_number: Option<i64>,
@@ -46,6 +46,23 @@ pub struct OsSummary {
     pub created_at: String,
     #[serde(default)]
     pub photos: Option<Vec<String>>,
+    #[serde(default)]
+    pub approved_by_client: Option<bool>,
+    #[serde(default)]
+    pub service_order_items: Vec<ItemFlag>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ItemFlag {
+    pub on_order: Option<bool>,
+    pub procurement_status: Option<String>,
+}
+
+impl OsSummary {
+    /// Peça de encomenda ainda não recebida (mesma regra do card do TS).
+    pub fn pending_parts(&self) -> bool {
+        self.service_order_items.iter().any(|i| i.on_order == Some(true) || i.procurement_status.as_deref().is_some_and(|s| s != "Recebido"))
+    }
 }
 
 /// Item da OS. Os campos opcionais vêm do banco e voltam intactos ao salvar.
@@ -369,5 +386,19 @@ mod tests {
         f.items[0].procurement_status = Some("Comprado".into());
         assert!(f.validate().is_ok());
         assert_eq!(f.computed_total(), 80.0);
+    }
+}
+
+#[cfg(test)]
+mod flag_tests {
+    use super::*;
+    #[test]
+    fn peca_pendente() {
+        let f = |o: Option<bool>, s: Option<&str>| ItemFlag { on_order: o, procurement_status: s.map(String::from) };
+        let os = |items| OsSummary { service_order_items: items, ..Default::default() };
+        assert!(!os(vec![]).pending_parts());
+        assert!(!os(vec![f(Some(false), Some("Recebido")), f(None, None)]).pending_parts());
+        assert!(os(vec![f(Some(true), None)]).pending_parts());
+        assert!(os(vec![f(None, Some("Pedido"))]).pending_parts());
     }
 }

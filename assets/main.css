@@ -749,3 +749,8 @@ html.font-system body, html.font-system button, html.font-system input, html.fon
 .link-box { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--md-sys-color-surface-container-high); border: 1px solid var(--line); text-align: left; }
 .link-box .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: .7rem; }
 .quote-done .actions { width: 100%; justify-content: center; }
+/* --- Selos do card da Mesa (igual ao TS) --- */
+.card-flags { display: inline-flex; gap: 2px; }
+.card-flags .icon { font-size: 16px; font-variation-settings: "FILL" 1; }
+.flag-ok { color: var(--ok); } .flag-warn { color: #d97706; } .flag-ok2 { color: #059669; }
+html.dark .flag-warn { color: #fbbf24; } html.dark .flag-ok2 { color: #34d399; }
