@@ -190,6 +190,9 @@ pub struct NewOs {
     pub items: Vec<OsItem>,
     /// Usado só quando não há itens (mesma regra do form TS).
     pub manual_price: f64,
+    /// Orçamento rápido: nasce como "Orçado", aguardando aprovação do cliente.
+    #[serde(default)]
+    pub as_quote: bool,
 }
 
 impl NewOs {

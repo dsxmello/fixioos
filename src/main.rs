@@ -3,6 +3,7 @@ mod cash;
 mod contacts;
 mod dashboard;
 mod financial;
+mod flow;
 mod inventory;
 mod ui;
 mod models;
@@ -10,14 +11,17 @@ mod os;
 #[cfg_attr(not(feature = "server"), allow(dead_code))] // parte das regras só roda no servidor
 mod pay;
 mod pdv;
+mod public;
 
 use dioxus::prelude::*;
 use cash::Cash;
 use contacts::{Clients, Suppliers};
 use dashboard::Dashboard;
 use financial::Financial;
+use flow::{Board, Parts, Quotes};
 use inventory::{Inventory, Services};
 use pdv::Pdv;
+use public::Tracking;
 use os::{OsDetail, OsEdit, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
@@ -26,6 +30,9 @@ const CSS: Asset = asset!("/assets/main.css");
 pub enum Route {
     #[route("/")]
     Login {},
+    // Mesmo caminho do app TS: links já enviados aos clientes continuam valendo
+    #[route("/tracking/:token")]
+    Tracking { token: String },
     #[layout(Authed)]
     #[route("/painel")]
     Dashboard {},
@@ -51,6 +58,12 @@ pub enum Route {
     Pdv {},
     #[route("/financeiro")]
     Financial {},
+    #[route("/orcamentos")]
+    Quotes {},
+    #[route("/mesa")]
+    Board {},
+    #[route("/encomendas")]
+    Parts {},
 }
 
 fn main() {
@@ -130,6 +143,9 @@ fn Authed() -> Element {
                 nav {
                     Link { to: Route::Dashboard {}, "Painel" }
                     Link { to: Route::OsList {}, "OS" }
+                    Link { to: Route::Board {}, "Mesa" }
+                    Link { to: Route::Quotes {}, "Orçamentos" }
+                    Link { to: Route::Parts {}, "Encomendas" }
                     Link { to: Route::Pdv {}, "PDV" }
                     Link { to: Route::Cash {}, "Caixa" }
                     Link { to: Route::Financial {}, "Financeiro" }

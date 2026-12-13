@@ -633,7 +633,7 @@ pub async fn create_service_order(os: NewOs) -> Result<String, ServerFnError> {
                 "device_color": none_if_empty(&os.device_color),
                 "defect_reported": os.defect_reported.trim(),
                 "accessories": none_if_empty(&os.accessories),
-                "status": "Pendente",
+                "status": if os.as_quote { "Orçado" } else { "Pendente" },
                 "unlock_type": "none",
                 "checklist": {},
                 "total_parts": os.items_total(),
@@ -1043,4 +1043,10 @@ pub async fn deliver_os(id: String, use_cashback: bool, unpaid: bool, lines: Vec
         .await;
     }
     Ok(())
+}
+
+/// Endereço público do app (links de acompanhamento enviados ao cliente).
+#[server]
+pub async fn public_url() -> Result<String, ServerFnError> {
+    Ok(std::env::var("PUBLIC_URL").unwrap_or_default().trim_end_matches('/').to_string())
 }
