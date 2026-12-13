@@ -457,3 +457,29 @@ button.fab { border: 0; }
 .board-link:hover { color: var(--accent); }
 .board-card .move { font-size: .78rem; padding: 6px 8px; border-radius: 10px; }
 @media (max-width: 640px) { .board { grid-auto-columns: calc(100vw - 56px); } }
+/* --- Encomendas (igual ao TypeScript) --- */
+.quick-add { display: flex; gap: 8px; margin-bottom: 16px; }
+.quick-add .searchbar { flex: 1; min-width: 0; margin: 0; }
+.quick-add .cost { width: 108px; border-radius: 16px; }
+.quick-add button { min-height: 48px; padding: 0 16px; border-radius: 16px; }
+.todo-sec { display: grid; gap: 8px; margin-bottom: 20px; }
+.todo-sec h2 { font-size: .9rem; margin: 0 4px; display: inline-flex; gap: 6px; align-items: center; }
+.todo-sec summary { cursor: pointer; list-style: none; }
+.todo-sec .count, .page-head .count { font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--md-sys-color-surface-container-highest); }
+.card.flush { padding: 0; overflow: hidden; }
+.todo-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.todo-row:first-child { border-top: 0; }
+.todo-text { flex: 1; min-width: 0; }
+.todo-text p { margin: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo-text small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo-cost { font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
+.strike { text-decoration: line-through; color: var(--muted); }
+.accent { color: var(--accent); }
+.tick { width: 28px; height: 28px; min-height: 0; padding: 0; flex: none; border-radius: 50%; border: 2px solid var(--line); background: transparent; color: transparent; display: grid; place-items: center; }
+.tick .icon { font-size: 18px; }
+.tick:hover:not(:disabled) { border-color: var(--accent); color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.tick.going { border-color: var(--accent); color: var(--accent); }
+.tick.done { background: var(--ok); border-color: var(--ok); color: #fff; }
+.link-accent { color: var(--accent); font-weight: 600; text-decoration: none; }
+button.small { min-height: 36px; padding: 0 14px; font-size: .85rem; }
+.muted.small, small.muted { font-size: .78rem; }

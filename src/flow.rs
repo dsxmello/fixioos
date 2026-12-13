@@ -1,7 +1,7 @@
 //! Orçamentos, mesa de reparo e encomendas de peças.
 use crate::api::{self, PAGE_SIZE};
 use crate::models::*;
-use crate::pay::METHODS;
+use crate::pay::{round2, METHODS};
 use crate::public::{url_encode, wa_phone};
 use crate::ui::*;
 use crate::Route;
@@ -368,14 +368,44 @@ pub async fn pay_supplier(ids: Vec<String>, method: String) -> Result<(), Server
         .map_err(|e| if crate::ui::clean_err(&e).contains("CAIXA_FECHADO") { fail("Abra o caixa para registrar o pagamento ao fornecedor.") } else { e })
 }
 
+/// Próximo passo da peça ao tocar no círculo (igual ao TypeScript).
+pub fn next_part_status(s: &str) -> Option<&'static str> {
+    match s {
+        "requested" => Some("ordered"),
+        "ordered" => Some("received"),
+        _ => None,
+    }
+}
+
+/// Dívidas por fornecedor: peças pedidas ou recebidas, ainda não pagas, com custo.
+/// Retorna (fornecedor, nome, ids, total), sem fornecedor por último.
+pub fn part_debts(items: &[PartOrder]) -> Vec<(Option<String>, String, Vec<String>, f64)> {
+    let mut out: Vec<(Option<String>, String, Vec<String>, f64)> = vec![];
+    for p in items.iter().filter(|p| p.payment_id.is_none() && (p.status == "ordered" || p.status == "received")) {
+        let cost = p.total_cost.unwrap_or(p.unit_cost * p.quantity as f64);
+        if cost <= 0.0 {
+            continue;
+        }
+        match out.iter_mut().find(|d| d.0 == p.supplier_id) {
+            Some(d) => { d.2.push(p.id.clone()); d.3 = round2(d.3 + cost); }
+            None => out.push((p.supplier_id.clone(), p.supplier_name.clone().unwrap_or_else(|| "Sem fornecedor".into()), vec![p.id.clone()], round2(cost))),
+        }
+    }
+    out.sort_by_key(|d| d.0.is_none());
+    out
+}
+
 #[component]
 pub fn Parts() -> Element {
     let mut list = use_resource(list_part_orders);
     let suppliers = use_resource(|| crate::contacts::list_contacts("SUPPLIER".into()));
-    let mut selected = use_signal(Vec::<String>::new);
+    let mut desc = use_signal(String::new);
+    let mut cost = use_signal(|| 0.0f64);
+    let mut editing = use_signal(|| None::<PartOrder>);
+    let mut pay_for = use_signal(|| None::<(String, Vec<String>, f64)>);
     let mut method = use_signal(|| "pix".to_string());
-    let mut new = use_signal(|| None::<(String, i64, f64, Option<String>)>);
     let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
 
     let update = move |p: PartOrder| async move {
         match update_part(p.id, p.status, p.supplier_id, p.unit_cost).await {
@@ -383,109 +413,156 @@ pub fn Parts() -> Element {
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
-    let pay = move |_| async move {
-        match pay_supplier(selected(), method()).await {
-            Ok(()) => {
-                selected.set(vec![]);
-                list.restart();
-            }
+    let add = move |e: FormEvent| async move {
+        e.prevent_default();
+        if desc().trim().is_empty() || busy() { return; }
+        busy.set(true);
+        match create_part(desc(), 1, cost(), None).await {
+            Ok(()) => { desc.set(String::new()); cost.set(0.0); list.restart(); }
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
+        busy.set(false);
     };
-    let create = move |e: FormEvent| async move {
-        e.prevent_default();
-        let Some((d, q, c, s)) = new() else { return };
-        match create_part(d, q, c, s).await {
-            Ok(()) => {
-                new.set(None);
-                list.restart();
-            }
+    let pay = move |_| async move {
+        let Some((_, ids, _)) = pay_for() else { return };
+        match pay_supplier(ids, method()).await {
+            Ok(()) => { pay_for.set(None); list.restart(); }
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
     let sups = match &*suppliers.read() { Some(Ok(s)) => s.clone(), _ => vec![] };
+    let items = match &*list.read() { Some(Ok(i)) => i.clone(), _ => vec![] };
+    let debts = part_debts(&items);
+    let owed: f64 = debts.iter().map(|d| d.3).sum();
+    let count = |s: &str| items.iter().filter(|p| p.status == s).count();
+
+    let row = move |p: PartOrder| {
+        let next = next_part_status(&p.status);
+        let (cls, icon) = match p.status.as_str() { "received" => ("tick done", "check"), "ordered" => ("tick going", "local_shipping"), _ => ("tick", "check") };
+        let context = match p.os_number { Some(n) => [Some(format!("OS #{n}")), p.client_name.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · "), None => "Para estoque".into() };
+        rsx! {
+            div { key: "{p.id}", class: "todo-row",
+                button { class: "{cls}", disabled: next.is_none(),
+                    aria_label: if next == Some("ordered") { "Marcar como pedida: {p.description}" } else if next.is_some() { "Marcar como recebida: {p.description}" } else { "Recebida" },
+                    onclick: { let p = p.clone(); move |_| { if let Some(n) = next { let mut p = p.clone(); p.status = n.into(); spawn(update(p)); } } },
+                    span { class: "icon", aria_hidden: "true", "{icon}" } }
+                div { class: "todo-text",
+                    p { class: if p.status == "received" { "strike" } else { "" },
+                        if p.quantity > 1 { span { class: "accent", "{p.quantity}× " } }
+                        "{p.description}" }
+                    small { class: "muted", "{context}" if let Some(s) = &p.supplier_name { " · {s}" } if p.payment_id.is_some() { " · pago" } }
+                }
+                span { class: "todo-cost", "{brl(p.unit_cost * p.quantity as f64)}" }
+                button { class: "round", aria_label: "Mais opções de {p.description}", onclick: { let p = p.clone(); move |_| editing.set(Some(p.clone())) },
+                    span { class: "icon", aria_hidden: "true", "more_horiz" } }
+            }
+        }
+    };
 
     rsx! {
         main { class: "page narrow",
             header { class: "page-head",
-                h1 { "Encomendas de peças" }
-                button { onclick: move |_| new.set(Some((String::new(), 1, 0.0, None))), "+ Encomenda" }
-            }
-            if let Some((d, q, c, _)) = new() {
-                form { class: "card form", onsubmit: create,
-                    Field { label: "Peça *", required: true, value: d, on_input: move |v| new.write().as_mut().unwrap().0 = v }
-                    div { class: "row",
-                        Number { label: "Quantidade", value: q, on_input: move |v: i64| new.write().as_mut().unwrap().1 = v.max(1) }
-                        Money { label: "Custo unitário", value: c, on_input: move |v| new.write().as_mut().unwrap().2 = v }
-                        label { "Fornecedor"
-                            select { onchange: move |e| new.write().as_mut().unwrap().3 = Some(e.value()).filter(|v| !v.is_empty()),
-                                option { value: "", "—" }
-                                for s in sups.iter() { option { value: "{s.id}", "{s.name}" } }
-                            }
-                        }
-                    }
-                    div { class: "actions",
-                        button { r#type: "submit", "Salvar" }
-                        button { r#type: "button", class: "secondary", onclick: move |_| new.set(None), "Cancelar" }
+                div { h1 { "Encomendas" }
+                    p { class: "muted sub",
+                        if list.read().is_none() { "Carregando…" } else { "{count(\"requested\")} para pedir · {count(\"ordered\")} a caminho" if owed > 0.0 { " · {brl(owed)} a pagar" } }
                     }
                 }
             }
+            form { class: "quick-add", onsubmit: add,
+                div { class: "searchbar",
+                    span { class: "icon", aria_hidden: "true", "add" }
+                    input { placeholder: "Adicionar peça… (ex.: Tela iPhone 11)", aria_label: "Nova peça", maxlength: 200, value: desc, oninput: move |e| desc.set(e.value()) }
+                }
+                input { class: "cost", inputmode: "decimal", placeholder: "R$ custo", aria_label: "Custo da nova peça",
+                    oninput: move |e| cost.set(e.value().replace(',', ".").parse().unwrap_or(0.0)) }
+                button { r#type: "submit", aria_label: "Adicionar", disabled: desc().trim().is_empty() || busy(),
+                    span { class: "icon", aria_hidden: "true", if busy() { "hourglass_top" } else { "arrow_upward" } } }
+            }
             ErrorMsg { error: error() }
             match &*list.read() {
-                None => rsx! { p { "Carregando…" } },
-                Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhuma encomenda pendente." } },
-                Some(Ok(items)) => {
-                    let total: f64 = items.iter().filter(|p| selected.read().contains(&p.id)).map(|p| p.unit_cost * p.quantity as f64).sum();
-                    rsx! {
-                        ul { class: "os-list single",
-                            for p in items.iter() {
-                                li { key: "{p.id}", class: "card",
-                                    div { class: "os-head",
-                                        label { class: "check",
-                                            input { r#type: "checkbox", disabled: p.payment_id.is_some(), checked: selected.read().contains(&p.id),
-                                                aria_label: "Selecionar para pagar",
-                                                onchange: { let id = p.id.clone(); move |e: FormEvent| { let mut s = selected.write(); if e.checked() { s.push(id.clone()) } else { s.retain(|x| *x != id) } } } }
-                                            strong { "{p.quantity}× {p.description}" }
-                                        }
-                                        span { "{brl(p.unit_cost * p.quantity as f64)}" }
-                                    }
-                                    if let Some(n) = p.os_number { p { class: "muted", "OS #{n} · {p.client_name.clone().unwrap_or_default()}" } }
-                                    if p.payment_id.is_some() { p { class: "ok", "Pago ao fornecedor" } }
-                                    div { class: "row",
-                                        label { "Situação"
-                                            select { value: "{p.status}",
-                                                onchange: { let p = p.clone(); move |e: FormEvent| { let mut p = p.clone(); p.status = e.value(); update(p) } },
-                                                for (k, l) in PART_STATUS { option { value: k, "{l}" } }
-                                                option { value: "canceled", "Cancelar" }
-                                            }
-                                        }
-                                        label { "Fornecedor"
-                                            select { value: p.supplier_id.clone().unwrap_or_default(),
-                                                onchange: { let p = p.clone(); move |e: FormEvent| { let mut p = p.clone(); p.supplier_id = Some(e.value()).filter(|v| !v.is_empty()); update(p) } },
-                                                option { value: "", "—" }
-                                                for s in sups.iter() { option { value: "{s.id}", "{s.name}" } }
-                                            }
-                                        }
-                                        if let Some(phone) = p.supplier_phone.as_ref().filter(|_| p.status == "requested") {
-                                            a { class: "btn", target: "_blank", rel: "noopener noreferrer",
-                                                href: supplier_wa(phone, p),
-                                                "Pedir no WhatsApp" }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if !selected.read().is_empty() {
-                            div { class: "card actions sticky-bottom",
-                                span { "Pagar {brl(total)} ao fornecedor com" }
-                                select { value: method(), onchange: move |e| method.set(e.value()),
-                                    for (k, l) in METHODS { option { value: k, "{l}" } }
-                                }
-                                button { onclick: pay, "Registrar pagamento" }
+                None => rsx! { div { class: "card skeleton" } },
+                Some(Err(e)) => rsx! { p { class: "error", "Não foi possível carregar as encomendas. {crate::ui::clean_err(&e)}" } },
+                Some(Ok(all)) if all.is_empty() => rsx! {
+                    div { class: "empty-state card",
+                        span { class: "icon", aria_hidden: "true", "checklist" }
+                        h3 { "Nenhuma peça na lista" }
+                        p { "Adicione uma peça acima, ou marque a peça como encomenda na OS — ela aparece aqui sozinha." }
+                    }
+                },
+                Some(Ok(all)) => rsx! {
+                    for (status, title, hint) in [("requested", "Para pedir", "toque no círculo quando pedir"), ("ordered", "A caminho", "toque no círculo quando chegar")] {
+                        if all.iter().any(|p| p.status == status) {
+                            section { key: "{status}", class: "todo-sec",
+                                div { class: "between", h2 { "{title} " span { class: "count", "{count(status)}" } } small { class: "muted", "{hint}" } }
+                                div { class: "card flush", for p in all.iter().filter(|p| p.status == status).cloned() { {row(p)} } }
                             }
                         }
                     }
+                    if all.iter().any(|p| p.status == "received") {
+                        details { class: "todo-sec",
+                            summary { h2 { "Chegaram " span { class: "count", "{count(\"received\")}" } } }
+                            div { class: "card flush", for p in all.iter().filter(|p| p.status == "received").cloned() { {row(p)} } }
+                        }
+                    }
+                    if !debts.is_empty() {
+                        section { class: "todo-sec",
+                            div { class: "between", h2 { "A pagar" } strong { "{brl(owed)}" } }
+                            div { class: "card flush",
+                                for (sid, name, ids, total) in debts.clone() {
+                                    div { key: "{name}", class: "todo-row",
+                                        span { class: "icon tile", aria_hidden: "true", "store" }
+                                        div { class: "todo-text",
+                                            p { "{name}" }
+                                            small { class: "muted", "{ids.len()} peça(s)" if sid.is_none() { " · escolha o fornecedor no ⋯ de cada peça" } }
+                                        }
+                                        strong { "{brl(total)}" }
+                                        if sid.is_some() {
+                                            button { class: "small", onclick: { let (name, ids) = (name.clone(), ids.clone()); move |_| { method.set("pix".into()); pay_for.set(Some((name.clone(), ids.clone(), total))) } }, "Pagar" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+            if let Some(p) = editing() {
+                div { class: "modal-scrim", onclick: move |_| editing.set(None) }
+                div { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "{p.description}",
+                    h2 { "{p.description}" }
+                    if let Some(os) = p.os_id.clone() {
+                        Link { class: "link-accent", to: Route::OsDetail { id: os }, "Abrir OS #{p.os_number.unwrap_or_default()} →" }
+                    }
+                    label { "Fornecedor"
+                        select { value: p.supplier_id.clone().unwrap_or_default(),
+                            onchange: move |e| editing.write().as_mut().unwrap().supplier_id = Some(e.value()).filter(|v| !v.is_empty()),
+                            option { value: "", "—" }
+                            for s in sups.iter() { option { value: "{s.id}", "{s.name}" } }
+                        }
+                    }
+                    Money { label: "Custo unitário", value: p.unit_cost, on_input: move |v| editing.write().as_mut().unwrap().unit_cost = v }
+                    if p.payment_id.is_some() { p { class: "muted small", "Esta peça já foi paga ao fornecedor." } }
+                    if let Some(phone) = p.supplier_phone.as_ref().filter(|_| p.status == "requested") {
+                        a { class: "btn secondary", target: "_blank", rel: "noopener noreferrer", href: supplier_wa(phone, &p), "Pedir no WhatsApp" }
+                    }
+                    button { onclick: move |_| { if let Some(p) = editing.take() { spawn(update(p)); } }, "Salvar" }
+                    if p.payment_id.is_none() {
+                        button { class: "link danger", onclick: move |_| { if let Some(mut p) = editing.take() { p.status = "canceled".into(); spawn(update(p)); } }, "Remover da lista" }
+                    }
+                }
+            }
+            if let Some((name, _, total)) = pay_for() {
+                div { class: "modal-scrim", onclick: move |_| pay_for.set(None) }
+                div { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Pagar fornecedor",
+                    h2 { "Pagar {name}" }
+                    p { "Total: " strong { "{brl(total)}" } }
+                    div { class: "chips", role: "radiogroup", aria_label: "Forma de pagamento",
+                        for (k, l) in METHODS {
+                            button { role: "radio", aria_checked: method() == k, class: if method() == k { "chip active" } else { "chip" }, onclick: move |_| method.set(k.into()), "{l}" }
+                        }
+                    }
+                    p { class: "muted small", "A saída é lançada no caixa aberto." }
+                    button { onclick: pay, "Registrar pagamento" }
                 }
             }
         }
@@ -495,6 +572,26 @@ pub fn Parts() -> Element {
 fn supplier_wa(phone: &str, p: &PartOrder) -> String {
     let text = format!("Olá! Gostaria de pedir: {}x {}", p.quantity, p.description);
     format!("https://wa.me/{}?text={}", wa_phone(phone), url_encode(&text))
+}
+
+#[cfg(test)]
+mod parts_tests {
+    use super::*;
+    fn p(id: &str, sup: Option<&str>, status: &str, cost: f64, paid: bool) -> PartOrder {
+        PartOrder { id: id.into(), os_id: None, supplier_id: sup.map(Into::into), description: "Tela".into(), quantity: 1, unit_cost: cost,
+            total_cost: None, status: status.into(), payment_id: paid.then(|| "x".into()), os_number: None, client_name: None,
+            supplier_name: sup.map(|s| s.to_uppercase()), supplier_phone: None, is_relevant: None }
+    }
+    #[test]
+    fn dividas() {
+        let d = part_debts(&[p("1", None, "ordered", 10.0, false), p("2", Some("a"), "received", 20.0, false), p("3", Some("a"), "ordered", 5.5, false),
+            p("4", Some("a"), "requested", 9.0, false), p("5", Some("a"), "ordered", 9.0, true), p("6", Some("b"), "ordered", 0.0, false)]);
+        assert_eq!(d.len(), 2);
+        assert_eq!((d[0].1.as_str(), d[0].2.len(), d[0].3), ("A", 2, 25.5));
+        assert_eq!((d[1].0.as_deref(), d[1].1.as_str()), (None, "Sem fornecedor"));
+        assert_eq!(next_part_status("requested"), Some("ordered"));
+        assert_eq!(next_part_status("received"), None);
+    }
 }
 
 #[cfg(test)]
