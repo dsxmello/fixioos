@@ -74,3 +74,18 @@ button.secondary { background: #8882; color: var(--fg); }
 .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; }
 .photo { display: grid; gap: 4px; justify-items: center; }
 .item-row select { padding: 6px; }
+.search { width: 100%; margin: 12px 0; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid #8884; background: var(--card); color: var(--fg); }
+button.card.plain { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.page > .card.form { margin-bottom: 16px; }
+.badge.warn { background: #f9a82533; color: #b26a00; }
+@media (prefers-color-scheme: dark) { .badge.warn { color: #ffcc80; } }
+.pdv { display: grid; gap: 16px; grid-template-columns: 1fr 380px; align-items: start; max-width: 1300px; }
+@media (max-width: 900px) { .pdv { grid-template-columns: 1fr; } }
+.cart { position: sticky; top: 64px; display: grid; gap: 8px; }
+.cart h3 { margin: 8px 0 0; font-size: 1rem; }
+.qty { display: flex; align-items: center; gap: 6px; }
+.qty button { min-height: 32px; width: 32px; padding: 0; }
+.picker { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.picker button.link { color: var(--accent); padding: 6px 0; }
+.ok { color: #2e7d32; margin: 0; }
+details summary { cursor: pointer; color: var(--accent); }

@@ -1,0 +1,382 @@
+//! Estoque (products) e catálogo de serviços (service_templates).
+//! Edição grava só os campos desta tela: o resto da linha (fotos, variações…) fica intacto.
+use crate::models::brl;
+use crate::ui::*;
+use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Product {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    pub category: Option<String>,
+    pub barcode: Option<String>,
+    pub price_cost: Option<f64>,
+    pub price_sell: Option<f64>,
+    pub stock_quantity: Option<i64>,
+    pub min_stock: Option<i64>,
+    pub for_sale_pdv: Option<bool>,
+    pub destination: Option<String>,
+}
+
+impl Product {
+    pub fn low(&self) -> bool {
+        self.stock_quantity.unwrap_or(0) <= self.min_stock.unwrap_or(0)
+    }
+}
+
+pub const PRODUCT_COLS: &str = "id,name,category,barcode,price_cost,price_sell,stock_quantity,min_stock,for_sale_pdv,destination";
+
+#[server]
+pub async fn list_products() -> Result<Vec<Product>, ServerFnError> {
+    crate::api::db::Db::new().await?.get("products", &[("select", PRODUCT_COLS.into()), ("order", "name.asc".into())]).await
+}
+
+#[server]
+pub async fn save_product(p: Product) -> Result<(), ServerFnError> {
+    use crate::api::{db::*, sb::fail};
+    use serde_json::json;
+    let nums = [p.price_cost.unwrap_or(0.0), p.price_sell.unwrap_or(0.0)];
+    if p.name.trim().is_empty() || !text_ok(&p.name, 200) {
+        return Err(fail("Preencha o nome do produto."));
+    }
+    if nums.iter().any(|v| !money_ok(*v))
+        || [p.stock_quantity, p.min_stock].iter().any(|q| !(0..=1_000_000).contains(&q.unwrap_or(0)))
+        || !matches!(p.destination.as_deref(), None | Some("sale" | "test"))
+    {
+        return Err(fail("Valores inválidos."));
+    }
+    let db = Db::new().await?;
+    let body = json!({
+        "name": p.name.trim(), "category": opt(&p.category), "barcode": opt(&p.barcode),
+        "price_cost": nums[0], "price_sell": nums[1],
+        "stock_quantity": p.stock_quantity.unwrap_or(0), "min_stock": p.min_stock.unwrap_or(0),
+        "for_sale_pdv": p.for_sale_pdv.unwrap_or(true), "destination": p.destination.clone().unwrap_or_else(|| "sale".into()),
+    });
+    if p.id.is_empty() {
+        let mut body = body;
+        body["user_id"] = json!(db.tenant().await?);
+        db.insert::<serde_json::Value>("products", &body).await?;
+    } else {
+        db.patch("products", &p.id, &body).await?;
+    }
+    Ok(())
+}
+
+#[server]
+pub async fn delete_product(id: String) -> Result<(), ServerFnError> {
+    crate::api::db::Db::new().await?.delete("products", &id).await
+}
+
+#[component]
+pub fn Inventory() -> Element {
+    let mut list = use_resource(list_products);
+    let mut search = use_signal(String::new);
+    let mut only_low = use_signal(|| false);
+    let mut editing = use_signal(|| None::<Product>);
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+
+    let save = move |e: FormEvent| async move {
+        e.prevent_default();
+        let Some(p) = editing() else { return };
+        busy.set(true);
+        match save_product(p).await {
+            Ok(()) => {
+                editing.set(None);
+                error.set(None);
+                list.restart();
+            }
+            Err(err) => error.set(Some(err.to_string())),
+        }
+        busy.set(false);
+    };
+    let remove = move |id: String| async move {
+        match delete_product(id).await {
+            Ok(()) => {
+                editing.set(None);
+                list.restart();
+            }
+            Err(err) => error.set(Some(err.to_string())),
+        }
+    };
+    let q = search().to_lowercase();
+
+    rsx! {
+        main { class: "page",
+            header { class: "page-head",
+                h1 { "Estoque" }
+                nav { class: "chips",
+                    Link { class: "chip active", to: crate::Route::Inventory {}, "Produtos" }
+                    Link { class: "chip", to: crate::Route::Services {}, "Serviços" }
+                }
+                button { onclick: move |_| editing.set(Some(Product { for_sale_pdv: Some(true), destination: Some("sale".into()), ..Default::default() })), "+ Produto" }
+            }
+            if let Some(p) = editing() {
+                form { class: "card form", onsubmit: save,
+                    h2 { if p.id.is_empty() { "Novo produto" } else { "Editar produto" } }
+                    Field { label: "Nome *", required: true, value: p.name.clone(), on_input: move |v| editing.write().as_mut().unwrap().name = v }
+                    div { class: "row",
+                        Field { label: "Categoria", value: s(&p.category), on_input: move |v| editing.write().as_mut().unwrap().category = Some(v) }
+                        Field { label: "Código de barras", value: s(&p.barcode), on_input: move |v| editing.write().as_mut().unwrap().barcode = Some(v) }
+                    }
+                    div { class: "row",
+                        Money { label: "Preço de custo", value: p.price_cost.unwrap_or(0.0), on_input: move |v| editing.write().as_mut().unwrap().price_cost = Some(v) }
+                        Money { label: "Preço de venda", value: p.price_sell.unwrap_or(0.0), on_input: move |v| editing.write().as_mut().unwrap().price_sell = Some(v) }
+                    }
+                    div { class: "row",
+                        Number { label: "Quantidade", value: p.stock_quantity.unwrap_or(0), on_input: move |v| editing.write().as_mut().unwrap().stock_quantity = Some(v) }
+                        Number { label: "Estoque mínimo", value: p.min_stock.unwrap_or(0), on_input: move |v| editing.write().as_mut().unwrap().min_stock = Some(v) }
+                    }
+                    div { class: "chips", role: "radiogroup",
+                        for (k, label) in [("sale", "Venda"), ("test", "Peça de teste")] {
+                            button { r#type: "button", role: "radio", aria_checked: p.destination.as_deref() == Some(k),
+                                class: if p.destination.as_deref() == Some(k) { "chip active" } else { "chip" },
+                                onclick: move |_| {
+                                    let mut w = editing.write();
+                                    let w = w.as_mut().unwrap();
+                                    w.destination = Some(k.into());
+                                    w.for_sale_pdv = Some(k == "sale");
+                                },
+                                "{label}"
+                            }
+                        }
+                    }
+                    ErrorMsg { error: error() }
+                    div { class: "actions",
+                        button { r#type: "submit", disabled: busy(), "Salvar" }
+                        button { r#type: "button", class: "secondary", onclick: move |_| editing.set(None), "Cancelar" }
+                        if !p.id.is_empty() {
+                            button { r#type: "button", class: "link", onclick: move |_| remove(p.id.clone()), "Excluir" }
+                        }
+                    }
+                }
+            }
+            div { class: "filters",
+                input { r#type: "search", placeholder: "Buscar produto, categoria ou código", aria_label: "Buscar",
+                    value: search, oninput: move |e| search.set(e.value()) }
+                label { class: "check",
+                    input { r#type: "checkbox", checked: only_low(), onchange: move |e| only_low.set(e.checked()) }
+                    "Só estoque baixo"
+                }
+            }
+            match &*list.read() {
+                None => rsx! { p { "Carregando…" } },
+                Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
+                Some(Ok(items)) => {
+                    let shown: Vec<&Product> = items.iter()
+                        .filter(|p| !only_low() || p.low())
+                        .filter(|p| q.is_empty() || [Some(&p.name), p.category.as_ref(), p.barcode.as_ref()]
+                            .into_iter().flatten().any(|v| v.to_lowercase().contains(&q)))
+                        .collect();
+                    let value: f64 = items.iter().map(|p| p.price_cost.unwrap_or(0.0) * p.stock_quantity.unwrap_or(0).max(0) as f64).sum();
+                    rsx! {
+                        p { class: "muted", "{items.len()} produtos · valor em estoque (custo) {brl(value)}" }
+                        ul { class: "os-list",
+                            for p in shown {
+                                li { key: "{p.id}",
+                                    button { class: "card os plain", onclick: { let p = p.clone(); move |_| editing.set(Some(p.clone())) },
+                                        div { class: "os-head",
+                                            strong { "{p.name}" }
+                                            span { class: if p.low() { "badge warn" } else { "badge" }, "{p.stock_quantity.unwrap_or(0)} un" }
+                                        }
+                                        p { "{p.category.clone().unwrap_or_default()}" }
+                                        div { class: "os-head",
+                                            span { class: "muted", "Custo {brl(p.price_cost.unwrap_or(0.0))}" }
+                                            span { class: "price", "{brl(p.price_sell.unwrap_or(0.0))}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Template {
+    #[serde(default)]
+    pub id: String,
+    pub line_name: Option<String>,
+    pub device_name: String,
+    pub service_name: String,
+    pub price: Option<f64>,
+    pub cash_price: Option<f64>,
+    pub description: Option<String>,
+    pub repair_time: Option<String>,
+    pub location_type: Option<String>,
+    pub has_freebie: Option<bool>,
+    pub freebie_description: Option<String>,
+    pub discount_percent: Option<f64>,
+    pub public_price_mode: Option<String>,
+}
+
+const TEMPLATE_COLS: &str = "id,line_name,device_name,service_name,price,cash_price,description,repair_time,location_type,has_freebie,freebie_description,discount_percent,public_price_mode";
+
+#[server]
+pub async fn list_templates() -> Result<Vec<Template>, ServerFnError> {
+    crate::api::db::Db::new().await?
+        .get("service_templates", &[("select", TEMPLATE_COLS.into()), ("order", "line_name.asc,device_name.asc,service_name.asc".into())])
+        .await
+}
+
+#[server]
+pub async fn save_template(t: Template) -> Result<(), ServerFnError> {
+    use crate::api::{db::*, sb::fail};
+    use serde_json::json;
+    if t.device_name.trim().is_empty() || t.service_name.trim().is_empty() {
+        return Err(fail("Preencha o aparelho e o serviço."));
+    }
+    let texts = [&t.line_name, &t.repair_time, &t.freebie_description];
+    if !text_ok(&t.device_name, 200) || !text_ok(&t.service_name, 200) || texts.iter().any(|v| !text_ok(v.as_deref().unwrap_or(""), 200))
+        || !text_ok(t.description.as_deref().unwrap_or(""), 2000)
+        || [t.price, t.cash_price].iter().any(|v| !money_ok(v.unwrap_or(0.0)))
+        || !(0.0..=100.0).contains(&t.discount_percent.unwrap_or(0.0))
+        || !matches!(t.location_type.as_deref(), None | Some("shop" | "both" | "local"))
+        || !matches!(t.public_price_mode.as_deref(), None | Some("" | "from" | "consult" | "hidden"))
+    {
+        return Err(fail("Valores inválidos."));
+    }
+    let db = Db::new().await?;
+    let body = json!({
+        "line_name": opt(&t.line_name), "device_name": t.device_name.trim(), "service_name": t.service_name.trim(),
+        "price": t.price.unwrap_or(0.0), "cash_price": t.cash_price, "description": opt(&t.description),
+        "repair_time": opt(&t.repair_time), "location_type": t.location_type.clone().unwrap_or_else(|| "shop".into()),
+        "has_freebie": t.has_freebie.unwrap_or(false), "freebie_description": opt(&t.freebie_description),
+        "discount_percent": t.discount_percent.unwrap_or(0.0), "public_price_mode": opt(&t.public_price_mode),
+    });
+    if t.id.is_empty() {
+        let mut body = body;
+        body["user_id"] = json!(db.tenant().await?);
+        db.insert::<serde_json::Value>("service_templates", &body).await?;
+    } else {
+        db.patch("service_templates", &t.id, &body).await?;
+    }
+    Ok(())
+}
+
+#[server]
+pub async fn delete_template(id: String) -> Result<(), ServerFnError> {
+    crate::api::db::Db::new().await?.delete("service_templates", &id).await
+}
+
+#[component]
+pub fn Services() -> Element {
+    let mut list = use_resource(list_templates);
+    let mut search = use_signal(String::new);
+    let mut editing = use_signal(|| None::<Template>);
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+
+    let save = move |e: FormEvent| async move {
+        e.prevent_default();
+        let Some(t) = editing() else { return };
+        busy.set(true);
+        match save_template(t).await {
+            Ok(()) => {
+                editing.set(None);
+                error.set(None);
+                list.restart();
+            }
+            Err(err) => error.set(Some(err.to_string())),
+        }
+        busy.set(false);
+    };
+    let remove = move |id: String| async move {
+        match delete_template(id).await {
+            Ok(()) => {
+                editing.set(None);
+                list.restart();
+            }
+            Err(err) => error.set(Some(err.to_string())),
+        }
+    };
+    let q = search().to_lowercase();
+
+    rsx! {
+        main { class: "page",
+            header { class: "page-head",
+                h1 { "Catálogo de serviços" }
+                nav { class: "chips",
+                    Link { class: "chip", to: crate::Route::Inventory {}, "Produtos" }
+                    Link { class: "chip active", to: crate::Route::Services {}, "Serviços" }
+                }
+                button { onclick: move |_| editing.set(Some(Template { location_type: Some("shop".into()), ..Default::default() })), "+ Serviço" }
+            }
+            if let Some(t) = editing() {
+                form { class: "card form", onsubmit: save,
+                    h2 { if t.id.is_empty() { "Novo serviço" } else { "Editar serviço" } }
+                    div { class: "row",
+                        Field { label: "Linha (ex.: iPhone)", value: s(&t.line_name), on_input: move |v| editing.write().as_mut().unwrap().line_name = Some(v) }
+                        Field { label: "Aparelho *", required: true, value: t.device_name.clone(), on_input: move |v| editing.write().as_mut().unwrap().device_name = v }
+                    }
+                    Field { label: "Serviço *", required: true, value: t.service_name.clone(), on_input: move |v| editing.write().as_mut().unwrap().service_name = v }
+                    div { class: "row",
+                        Money { label: "Preço", value: t.price.unwrap_or(0.0), on_input: move |v| editing.write().as_mut().unwrap().price = Some(v) }
+                        Money { label: "Preço à vista", value: t.cash_price.unwrap_or(0.0), on_input: move |v| editing.write().as_mut().unwrap().cash_price = Some(v).filter(|v| *v > 0.0) }
+                        Field { label: "Tempo de reparo", value: s(&t.repair_time), on_input: move |v| editing.write().as_mut().unwrap().repair_time = Some(v) }
+                    }
+                    Area { label: "Descrição", value: s(&t.description), on_input: move |v| editing.write().as_mut().unwrap().description = Some(v) }
+                    label { "Atendimento"
+                        select { value: t.location_type.clone().unwrap_or_else(|| "shop".into()),
+                            onchange: move |e| editing.write().as_mut().unwrap().location_type = Some(e.value()),
+                            option { value: "shop", "Na loja" }
+                            option { value: "local", "No local do cliente" }
+                            option { value: "both", "Ambos" }
+                        }
+                    }
+                    label { "Preço na loja online"
+                        select { value: t.public_price_mode.clone().unwrap_or_default(),
+                            onchange: move |e| editing.write().as_mut().unwrap().public_price_mode = Some(e.value()).filter(|v| !v.is_empty()),
+                            option { value: "", "Padrão da loja" }
+                            option { value: "from", "A partir de" }
+                            option { value: "consult", "Sob consulta" }
+                            option { value: "hidden", "Oculto" }
+                        }
+                    }
+                    label { class: "check",
+                        input { r#type: "checkbox", checked: t.has_freebie.unwrap_or(false), onchange: move |e| editing.write().as_mut().unwrap().has_freebie = Some(e.checked()) }
+                        "Inclui brinde"
+                    }
+                    if t.has_freebie.unwrap_or(false) {
+                        Field { label: "Brinde", value: s(&t.freebie_description), on_input: move |v| editing.write().as_mut().unwrap().freebie_description = Some(v) }
+                    }
+                    ErrorMsg { error: error() }
+                    div { class: "actions",
+                        button { r#type: "submit", disabled: busy(), "Salvar" }
+                        button { r#type: "button", class: "secondary", onclick: move |_| editing.set(None), "Cancelar" }
+                        if !t.id.is_empty() {
+                            button { r#type: "button", class: "link", onclick: move |_| remove(t.id.clone()), "Excluir" }
+                        }
+                    }
+                }
+            }
+            input { r#type: "search", class: "search", placeholder: "Buscar aparelho ou serviço", aria_label: "Buscar",
+                value: search, oninput: move |e| search.set(e.value()) }
+            match &*list.read() {
+                None => rsx! { p { "Carregando…" } },
+                Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
+                Some(Ok(items)) => rsx! {
+                    ul { class: "os-list",
+                        for t in items.iter().filter(|t| q.is_empty()
+                            || format!("{} {} {}", t.line_name.clone().unwrap_or_default(), t.device_name, t.service_name).to_lowercase().contains(&q)) {
+                            li { key: "{t.id}",
+                                button { class: "card os plain", onclick: { let t = t.clone(); move |_| editing.set(Some(t.clone())) },
+                                    div { class: "os-head",
+                                        strong { "{t.service_name}" }
+                                        span { class: "price", "{brl(t.price.unwrap_or(0.0))}" }
+                                    }
+                                    p { "{t.line_name.clone().unwrap_or_default()} {t.device_name}" }
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    }
+}

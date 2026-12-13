@@ -1907,6 +1907,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "dioxus",
+ "js-sys",
  "reqwest",
  "serde",
  "serde_json",

@@ -1,12 +1,19 @@
 mod api;
 mod cash;
+mod contacts;
+mod inventory;
+mod ui;
 mod models;
 mod os;
 #[cfg_attr(not(feature = "server"), allow(dead_code))] // parte das regras só roda no servidor
 mod pay;
+mod pdv;
 
 use dioxus::prelude::*;
 use cash::Cash;
+use contacts::{Clients, Suppliers};
+use inventory::{Inventory, Services};
+use pdv::Pdv;
 use os::{OsDetail, OsEdit, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
@@ -26,6 +33,16 @@ pub enum Route {
     OsEdit { id: String },
     #[route("/caixa")]
     Cash {},
+    #[route("/clientes")]
+    Clients {},
+    #[route("/fornecedores")]
+    Suppliers {},
+    #[route("/estoque")]
+    Inventory {},
+    #[route("/servicos")]
+    Services {},
+    #[route("/pdv")]
+    Pdv {},
 }
 
 fn main() {
@@ -104,7 +121,10 @@ fn Authed() -> Element {
                 strong { "fixioOS" }
                 nav {
                     Link { to: Route::OsList {}, "OS" }
+                    Link { to: Route::Pdv {}, "PDV" }
                     Link { to: Route::Cash {}, "Caixa" }
+                    Link { to: Route::Clients {}, "Clientes" }
+                    Link { to: Route::Inventory {}, "Estoque" }
                 }
                 button { class: "link", onclick: logout, "Sair" }
             }

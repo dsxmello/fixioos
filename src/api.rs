@@ -6,7 +6,7 @@ use crate::pay::*;
 use dioxus::prelude::*;
 
 #[cfg(feature = "server")]
-mod sb {
+pub(crate) mod sb {
     use dioxus::prelude::ServerFnError;
     use reqwest::{Method, RequestBuilder, Response};
     use serde::de::DeserializeOwned;
@@ -136,7 +136,7 @@ mod sb {
 /// Sessão em cookie HttpOnly (o JavaScript da página e o app nunca veem o token).
 /// Um cookie só, porque o Dioxus envia um único Set-Cookie por resposta: "access|refresh".
 #[cfg(feature = "server")]
-mod session {
+pub(crate) mod session {
     use super::sb::{fail, json, req};
     use base64::Engine;
     use dioxus::fullstack::{FullstackContext, http};
@@ -209,6 +209,14 @@ mod session {
         match refresh(refresh_token).await {
             Ok(t) => {
                 write(Some(&t));
+                // O resto desta requisição usa o token novo: o refresh antigo já foi trocado
+                // e reutilizá-lo faria o Supabase revogar a sessão.
+                if let (Some(ctx), Ok(v)) = (
+                    FullstackContext::current(),
+                    http::HeaderValue::from_str(&format!("{COOKIE}={}|{}", t.access_token, t.refresh_token)),
+                ) {
+                    ctx.parts_mut().headers.insert(http::header::COOKIE, v);
+                }
                 Ok(t.access_token)
             }
             Err(_) => {
@@ -236,6 +244,92 @@ mod session {
 
 #[cfg(feature = "server")]
 use {reqwest::Method, sb::*, serde_json::json, session::*};
+
+/// Acesso ao Supabase com o login da requisição: um token por chamada de server function.
+#[cfg(feature = "server")]
+pub(crate) mod db {
+    use super::{sb::*, session::access_token};
+    use dioxus::prelude::ServerFnError;
+    use reqwest::Method;
+    use serde::de::DeserializeOwned;
+    use serde_json::{Value, json};
+
+    pub struct Db {
+        pub token: String,
+    }
+
+    impl Db {
+        pub async fn new() -> Result<Self, ServerFnError> {
+            Ok(Self { token: access_token().await? })
+        }
+
+        pub async fn tenant(&self) -> Result<String, ServerFnError> {
+            tenant_id(&self.token).await
+        }
+
+        pub async fn get<T: DeserializeOwned>(&self, table: &str, query: &[(&str, String)]) -> Result<T, ServerFnError> {
+            json(req(Method::GET, &format!("/rest/v1/{table}"), Some(&self.token))?.query(query)).await
+        }
+
+        /// Insere e devolve as linhas criadas.
+        pub async fn insert<T: DeserializeOwned>(&self, table: &str, body: &Value) -> Result<T, ServerFnError> {
+            json(req(Method::POST, &format!("/rest/v1/{table}"), Some(&self.token))?
+                .header("Prefer", "return=representation")
+                .json(body))
+            .await
+        }
+
+        pub async fn patch(&self, table: &str, id: &str, body: &Value) -> Result<(), ServerFnError> {
+            check_id(id)?;
+            send(req(Method::PATCH, &format!("/rest/v1/{table}"), Some(&self.token))?
+                .query(&[("id", format!("eq.{id}"))])
+                .json(body))
+            .await?;
+            Ok(())
+        }
+
+        pub async fn delete(&self, table: &str, id: &str) -> Result<(), ServerFnError> {
+            check_id(id)?;
+            send(req(Method::DELETE, &format!("/rest/v1/{table}"), Some(&self.token))?.query(&[("id", format!("eq.{id}"))])).await?;
+            Ok(())
+        }
+
+        pub async fn rpc<T: DeserializeOwned>(&self, name: &str, args: &Value) -> Result<T, ServerFnError> {
+            json(req(Method::POST, &format!("/rest/v1/rpc/{name}"), Some(&self.token))?.json(args)).await
+        }
+
+        /// RPC sem retorno útil.
+        pub async fn call(&self, name: &str, args: &Value) -> Result<(), ServerFnError> {
+            send(req(Method::POST, &format!("/rest/v1/rpc/{name}"), Some(&self.token))?.json(args)).await?;
+            Ok(())
+        }
+
+        /// Atividade no feed da loja; falha não interrompe a operação (igual ao TS).
+        pub async fn activity(&self, kind: &str, title: &str, description: &str, metadata: Value) {
+            if let Ok(tenant) = self.tenant().await {
+                let body = json!({ "user_id": tenant, "type": kind, "title": title, "description": description, "metadata": metadata });
+                let _ = self.insert::<Value>("activities", &body).await;
+            }
+        }
+    }
+
+    pub fn check_id(id: &str) -> Result<(), ServerFnError> {
+        if is_uuid(id) { Ok(()) } else { Err(fail("Registro não encontrado.")) }
+    }
+
+    /// Texto opcional: vazio vira null.
+    pub fn opt(s: &Option<String>) -> Value {
+        s.as_deref().map(str::trim).filter(|v| !v.is_empty()).map_or(Value::Null, |v| json!(v))
+    }
+
+    pub fn money_ok(v: f64) -> bool {
+        v.is_finite() && (0.0..=10_000_000.0).contains(&v)
+    }
+
+    pub fn text_ok(v: &str, max: usize) -> bool {
+        v.chars().count() <= max
+    }
+}
 
 /// Login por e-mail/senha no Supabase Auth. Os tokens ficam só no cookie HttpOnly.
 #[server]

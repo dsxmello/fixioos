@@ -16,3 +16,6 @@ default = []
 web = ["dioxus/web"]
 desktop = ["dioxus/desktop"]
 server = ["dioxus/server", "dep:reqwest", "dep:serde_json", "dep:uuid", "dep:base64"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"

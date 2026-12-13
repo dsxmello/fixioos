@@ -2,6 +2,7 @@
 use crate::api;
 use crate::models::*;
 use crate::pay::*;
+use crate::pdv::PaymentLines;
 use crate::Route;
 use dioxus::prelude::*;
 
@@ -617,7 +618,6 @@ fn Delivery(id: String, on_done: EventHandler<()>) -> Element {
     };
     drop(guard);
     let fees = i.fees.clone();
-    let left = remaining(to_pay(), &lines.read());
     let complete = to_pay() <= 0.0 || is_complete(to_pay(), &lines.read());
 
     rsx! {
@@ -638,45 +638,7 @@ fn Delivery(id: String, on_done: EventHandler<()>) -> Element {
                 }
                 p { "A receber: " strong { "{brl(to_pay())}" } }
                 if to_pay() > 0.0 {
-                    for (n, line) in lines().into_iter().enumerate() {
-                        div { key: "{n}", class: "pay-line",
-                            select { aria_label: "Forma de pagamento", value: "{line.method}",
-                                onchange: move |e| {
-                                    let mut l = lines.write();
-                                    l[n].method = e.value();
-                                    l[n].pass_fee = l[n].method == "card";
-                                },
-                                for (k, label) in METHODS { option { value: k, "{label}" } }
-                            }
-                            input { r#type: "number", min: 0, step: "0.01", inputmode: "decimal", aria_label: "Valor",
-                                value: "{line.base}",
-                                oninput: move |e| lines.write()[n].base = e.value().replace(',', ".").parse().unwrap_or(0.0) }
-                            if line.method == "card" {
-                                select { aria_label: "Parcelas", value: "{line.installments}",
-                                    onchange: move |e| lines.write()[n].installments = e.value().parse().unwrap_or(1),
-                                    for p in 1..=MAX_INSTALLMENTS { option { value: p, "{p}x" } }
-                                }
-                            }
-                            if line.method == "card" || line.method == "debit" {
-                                label { class: "check",
-                                    input { r#type: "checkbox", checked: line.pass_fee,
-                                        onchange: move |e| lines.write()[n].pass_fee = e.checked() }
-                                    "Cliente paga a taxa ({fees.percent(&line.method, line.installments)}%)"
-                                }
-                            }
-                            span { class: "muted", "Cobrar {brl(resolve(&line, &fees).charged)}" }
-                            if lines.read().len() > 1 {
-                                button { r#type: "button", class: "link", onclick: move |_| { lines.write().remove(n); }, "Remover" }
-                            }
-                        }
-                    }
-                    if left.abs() >= 0.01 {
-                        p { class: if left > 0.0 { "muted" } else { "error" },
-                            if left > 0.0 { "Falta {brl(left)}" } else { "Passou {brl(-left)} do valor" }
-                        }
-                    }
-                    button { r#type: "button", class: "secondary", disabled: left <= 0.0,
-                        onclick: move |_| lines.write().push(PaymentLine::new("cash", left)), "+ Outra forma" }
+                    PaymentLines { to_pay: to_pay(), fees: fees.clone(), lines }
                 }
                 if let Some(msg) = error() { p { class: "error", role: "alert", "{msg}" } }
                 div { class: "actions",
