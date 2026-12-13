@@ -291,3 +291,28 @@ mod local_day_tests {
         assert_eq!(super::local_day("lixo", "-03:00"), None);
     }
 }
+
+/// SVG do QR Code (gerado aqui; o texto vira só geometria, sem HTML do usuário).
+pub fn qr_svg(value: &str, size: u32) -> String {
+    use qrcode::{render::svg, QrCode};
+    QrCode::new(value.as_bytes())
+        .map(|c| c.render::<svg::Color>().min_dimensions(size, size).quiet_zone(true).dark_color(svg::Color("#000")).light_color(svg::Color("#fff")).build())
+        .unwrap_or_default()
+}
+
+/// QR Code como imagem (qrcode.react do TS).
+#[component]
+pub fn Qr(value: String, #[props(default = 160)] size: u32, #[props(default)] label: String) -> Element {
+    let svg = qr_svg(&value, size);
+    rsx! { div { class: "qr", role: "img", aria_label: if label.is_empty() { "QR Code" } else { "{label}" }, dangerous_inner_html: "{svg}" } }
+}
+
+#[cfg(test)]
+mod qr_tests {
+    #[test]
+    fn gera_svg() {
+        let s = super::qr_svg("https://exemplo.test/store/loja-exemplo", 120);
+        assert!(s.contains("<svg") && s.contains("</svg>"));
+        assert!(!s.contains("exemplo.test")); // o link não aparece como texto no SVG
+    }
+}

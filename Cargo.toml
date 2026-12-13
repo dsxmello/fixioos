@@ -14,6 +14,7 @@ futures = { version = "0.3", optional = true }
 web-push = { version = "0.11", default-features = false, optional = true }
 tokio = { version = "1", features = ["time"], optional = true }
 anyhow = { version = "1", optional = true }
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 
 [features]
 default = []

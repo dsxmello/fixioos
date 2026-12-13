@@ -779,3 +779,9 @@ html.dark .flag-warn { color: #fbbf24; } html.dark .flag-ok2 { color: #34d399; }
 .review-head { display: flex; align-items: center; gap: 10px; }
 .review-head img.avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
 .review p { margin: 0; font-size: .9rem; }
+/* --- QR Code (loja e fotos pelo celular) --- */
+.qr-box { border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px; background: var(--md-sys-color-surface-container-low); }
+.qr-box summary { cursor: pointer; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.qr-body { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding-top: 12px; }
+.qr { background: #fff; padding: 8px; border-radius: 12px; line-height: 0; }
+.qr svg { display: block; width: 100%; height: auto; max-width: 200px; }

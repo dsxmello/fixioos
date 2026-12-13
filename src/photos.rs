@@ -158,6 +158,16 @@ pub fn OsLinks(token: String) -> Element {
     let base = use_resource(crate::api::public_url);
     let b = match &*base.read() { Some(Ok(b)) if !b.is_empty() => b.clone(), _ => return rsx! {} };
     rsx! {
+        details { class: "qr-box",
+            summary { span { class: "icon", aria_hidden: "true", "qr_code_2" } " Capturar fotos com o celular" }
+            div { class: "qr-body",
+                crate::ui::Qr { value: format!("{b}/os/upload/{token}"), size: 180, label: "QR Code para enviar fotos desta OS" }
+                div {
+                    strong { "Escaneie com a Câmera" }
+                    p { class: "muted small", "Abra a câmera do celular e aponte para o código para enviar fotos do aparelho direto para esta OS." }
+                }
+            }
+        }
         p { class: "muted",
             small { "Acompanhamento do cliente: " a { href: "{b}/tracking/{token}", target: "_blank", rel: "noopener", "{b}/tracking/{token}" } }
             br {}

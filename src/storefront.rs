@@ -931,7 +931,21 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
     rsx! {
         form { class: "card form", onsubmit: save,
             div { class: "row", {t!("Nome da loja *", name)} {t!("Endereço no site (ex.: minha-loja) *", slug)} }
-            if initial.exists && !link.is_empty() { p { class: "muted", "Sua loja: " a { href: "{link}", target: "_blank", rel: "noopener", "{link}" } } }
+            if initial.exists && !link.is_empty() {
+                p { class: "muted", "Sua loja: " a { href: "{link}", target: "_blank", rel: "noopener", "{link}" } }
+                details { class: "qr-box",
+                    summary { span { class: "icon", aria_hidden: "true", "qr_code_2" } " QR Code da sua loja" }
+                    div { class: "qr-body",
+                        crate::ui::Qr { value: link.clone(), size: 200, label: "QR Code da loja online" }
+                        div {
+                            p { class: "muted small", "Imprima e cole no balcão: o cliente aponta a câmera e abre a sua loja." }
+                            a { class: "btn secondary small", download: "qrcode-loja.svg",
+                                href: "data:image/svg+xml;charset=utf-8,{crate::public::url_encode(&crate::ui::qr_svg(&link, 600))}",
+                                span { class: "icon", aria_hidden: "true", "download" } " Baixar QR Code" }
+                        }
+                    }
+                }
+            }
             {t!("Frase de destaque", tagline)}
             Area { label: "Sobre a loja", value: st.read().about.clone(), on_input: move |v| st.write().about = v }
             div { class: "row", {t!("WhatsApp", whatsapp)} {t!("Instagram (@)", instagram)} {t!("Horário", hours)} }
