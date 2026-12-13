@@ -385,7 +385,6 @@ pub fn OsDetail(id: String) -> Element {
                     }
                 });
             };
-            let os_id = os.id.clone();
             rsx! {
                 header { class: "os-bar",
                     div { class: "os-title",
@@ -399,7 +398,6 @@ pub fn OsDetail(id: String) -> Element {
                             button { class: "round", title: "Compartilhar OS", aria_label: "Compartilhar OS", onclick: share, span { class: "icon", "share" } }
                         }
                         button { class: "round", title: "Imprimir OS", aria_label: "Imprimir OS", onclick: move |_| { document::eval("window.print()"); }, span { class: "icon", "print" } }
-                        Link { class: "pill-btn outline", to: Route::OsEdit { id: os_id.clone() }, span { class: "icon", "edit" } span { "Editar" } }
                         if !done && !closed {
                             button { class: "pill-btn success", disabled: busy(), onclick: move |_| set_status("Concluído".to_string()), span { class: "icon", "check_circle" } span { "Concluir" } }
                         }
@@ -410,8 +408,9 @@ pub fn OsDetail(id: String) -> Element {
                 }
                 if let Some(msg) = error() { p { class: "alert err", role: "alert", "{msg}" } }
                 if let Some(msg) = info() { p { class: "alert ok", role: "status", "{msg}" } }
+                div { class: "os-edit no-print", EditForm { os: os.clone(), on_saved: move |_| detail.restart() } }
                 div { class: "os-sections",
-                    section { class: "card",
+                    section { class: "card print-only",
                         h2 { class: "sec", span { class: "icon", aria_hidden: "true", "person" } "Informações do Cliente" }
                         dl { class: "facts",
                             dt { "Cliente" } dd { "{f.client_name}" }
@@ -420,7 +419,7 @@ pub fn OsDetail(id: String) -> Element {
                             if let Some(v) = &f.client_address { dt { "Endereço" } dd { "{v}" } }
                         }
                     }
-                    section { class: "card",
+                    section { class: "card print-only",
                         h2 { class: "sec", span { class: "icon", aria_hidden: "true", "smartphone" } "Aparelho" }
                         dl { class: "facts",
                             dt { "Aparelho" } dd { "{f.device_model}" }
@@ -432,7 +431,7 @@ pub fn OsDetail(id: String) -> Element {
                             if let Some(v) = &f.technical_report { dt { "Laudo" } dd { "{v}" } }
                         }
                     }
-                    section { class: "card",
+                    section { class: "card print-only",
                         h2 { class: "sec", span { class: "icon", aria_hidden: "true", "inventory_2" } "Peças e Serviços" }
                         if f.items.is_empty() { p { class: "muted", "Sem itens." } }
                         for (i, it) in f.items.iter().enumerate() {
@@ -461,7 +460,7 @@ pub fn OsDetail(id: String) -> Element {
                         }
                         crate::ai::OsTextTool { id: os.id.clone() }
                     }
-                    section { class: "card",
+                    section { class: "card print-only",
                         h2 { class: "sec", span { class: "icon", aria_hidden: "true", "checklist" } "Checklist Entrada" }
                         ul { class: "check-grid",
                             for (k, label) in CHECKLIST {
@@ -475,7 +474,7 @@ pub fn OsDetail(id: String) -> Element {
                     section { class: "card",
                         h2 { class: "sec", span { class: "icon", aria_hidden: "true", "photo_camera" } "Fotos do Aparelho" }
                         if let Some(photos) = f.photos.as_ref().filter(|p| !p.is_empty()) {
-                            div { class: "photos",
+                            div { class: "photos print-only",
                                 for url in photos.iter() {
                                     a { key: "{url}", href: "{url}", target: "_blank", rel: "noopener noreferrer",
                                         img { src: "{url}", alt: "Foto do aparelho", loading: "lazy" }
@@ -488,7 +487,7 @@ pub fn OsDetail(id: String) -> Element {
                             if let Some(tk) = &os.public_token { crate::photos::OsLinks { token: tk.clone() } }
                         }
                     }
-                    section { class: "card",
+                    section { class: "card print-only",
                         h2 { class: "sec", span { class: "icon", aria_hidden: "true", "lock" } "Segurança" }
                         p { "{unlock_text(f)}" }
                     }
@@ -509,7 +508,6 @@ pub fn OsDetail(id: String) -> Element {
                     }
                 }
                 div { class: "mobile-actions no-print",
-                    Link { class: "pill-btn outline", to: Route::OsEdit { id: os.id.clone() }, span { class: "icon", "edit" } span { "Editar" } }
                     if !done && !closed {
                         button { class: "pill-btn success", disabled: busy(), onclick: move |_| set_status("Concluído".to_string()), span { class: "icon", "check_circle" } span { "Concluir" } }
                     } else if !closed {
@@ -525,36 +523,27 @@ pub fn OsDetail(id: String) -> Element {
 /// Edição completa da OS.
 #[component]
 pub fn OsEdit(id: String) -> Element {
-    let detail = use_resource({
-        let id = id.clone();
-        move || api::get_service_order(id.clone())
-    });
-    rsx! {
-        main { class: "page narrow",
-            header { class: "page-head",
-                h1 { "Editar OS" }
-                Link { to: Route::OsDetail { id: id.clone() }, "Cancelar" }
-            }
-            match &*detail.read() {
-                None => rsx! { p { "Carregando…" } },
-                Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{err}" } },
-                Some(Ok(os)) => rsx! { EditForm { os: os.clone() } },
-            }
-        }
-    }
+    rsx! { OsDetail { id } }
 }
 
+/// Edição completa da OS, dentro da própria tela da OS (como o formulário único do TypeScript).
 #[component]
-fn EditForm(os: crate::models::OsDetail) -> Element {
-    let nav = navigator();
+fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element {
     let original = os.fields.clone();
     let mut f = use_signal(|| os.fields.clone());
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
+    let mut removed = use_signal(Vec::<String>::new);
+    let mut saved = use_signal(|| false);
     let id = os.id.clone();
+    // Fotos atuais (podem ter chegado por upload depois que o formulário abriu), menos as removidas aqui.
+    let photos: Vec<String> = os.fields.photos.clone().unwrap_or_default().into_iter().filter(|u| !removed.read().contains(u)).collect();
+    let dirty = { let mut a = f(); a.photos = None; let mut b = original.clone(); b.photos = None; a != b } || !removed.read().is_empty();
 
+    let keep = photos.clone();
     let submit = move |e: FormEvent| {
         let id = id.clone();
+        let photos = keep.clone();
         async move {
             e.prevent_default();
             if let Err(msg) = f.read().validate() {
@@ -562,9 +551,15 @@ fn EditForm(os: crate::models::OsDetail) -> Element {
                 return;
             }
             busy.set(true);
-            match api::update_service_order(id.clone(), f()).await {
+            let mut fields = f();
+            fields.photos = Some(photos);
+            match api::update_service_order(id.clone(), fields.clone()).await {
                 Ok(()) => {
-                    nav.replace(Route::OsDetail { id });
+                    f.set(fields);
+                    removed.set(vec![]);
+                    saved.set(true);
+                    error.set(None);
+                    on_saved.call(());
                 }
                 Err(err) => error.set(Some(crate::ui::clean_err(&err))),
             }
@@ -691,17 +686,17 @@ fn EditForm(os: crate::models::OsDetail) -> Element {
                 }
                 {area!("Observações para o cliente", public_notes)}
             }
-            if let Some(photos) = f.read().photos.clone().filter(|p| !p.is_empty()) {
+            if !photos.is_empty() {
                 fieldset {
                     legend { "Fotos" }
                     div { class: "photos",
-                        for url in photos {
+                        for url in photos.clone() {
                             div { key: "{url}", class: "photo",
                                 img { src: "{url}", alt: "Foto do aparelho", loading: "lazy" }
                                 button { r#type: "button", class: "link",
                                     onclick: {
                                         let url = url.clone();
-                                        move |_| { if let Some(p) = f.write().photos.as_mut() { p.retain(|u| *u != url); } }
+                                        move |_| removed.write().push(url.clone())
                                     },
                                     "Remover"
                                 }
@@ -713,7 +708,10 @@ fn EditForm(os: crate::models::OsDetail) -> Element {
             if let Some(msg) = error() {
                 p { class: "error", role: "alert", "{msg}" }
             }
-            button { r#type: "submit", disabled: busy(), if busy() { "Salvando…" } else { "Salvar alterações" } }
+            div { class: if dirty { "save-bar show" } else { "save-bar" }, role: "status",
+                span { class: "muted", if busy() { "Salvando…" } else if dirty { "Alterações não salvas" } else if saved() { "Tudo salvo" } else { "" } }
+                button { r#type: "submit", disabled: busy() || !dirty, span { class: "icon", aria_hidden: "true", "save" } " Salvar" }
+            }
         }
     }
 }
