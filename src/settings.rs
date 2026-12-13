@@ -322,9 +322,33 @@ const TABS: [(Tab, &str, &str); 7] = [
     (Tab::Tools, "build", "Integrações"),
 ];
 
+/// Nomes das abas na versão TypeScript.
+fn tab_from_slug(s: &str) -> Option<Tab> {
+    Some(match s {
+        "loja" => Tab::Store,
+        "conta" => Tab::Account,
+        "equipe" => Tab::Team,
+        "aparencia" => Tab::Look,
+        "notificacoes" => Tab::Alerts,
+        "impressao" => Tab::Print,
+        "integracoes" => Tab::Tools,
+        _ => return None,
+    })
+}
+
 #[component]
 pub fn SettingsPage() -> Element {
     let mut tab = use_signal(|| Tab::Store);
+    // Abre na aba do endereço antigo (/settings/equipe -> /configuracoes#equipe)
+    use_effect(move || {
+        spawn(async move {
+            if let Ok(h) = document::eval("return location.hash.slice(1);").await {
+                if let Some(t) = tab_from_slug(h.as_str().unwrap_or_default()) {
+                    tab.set(t);
+                }
+            }
+        });
+    });
     rsx! {
         main { class: "page settings",
             h1 { "Configurações" }

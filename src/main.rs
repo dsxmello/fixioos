@@ -60,7 +60,7 @@ const ICON_512: Asset = asset!("/assets/icons/pwa-512x512.png");
 #[cfg(feature = "server")]
 /// Rotas da versão TypeScript -> rotas atuais.
 #[cfg(feature = "server")]
-const LEGACY_PATHS: [(&str, &str); 19] = [
+const LEGACY_PATHS: [(&str, &str); 18] = [
     ("/dashboard", "/painel"),
     ("/calendar", "/agenda"),
     ("/catalog", "/servicos"),
@@ -73,7 +73,6 @@ const LEGACY_PATHS: [(&str, &str); 19] = [
     ("/financial/{tab}", "/financeiro"),
     ("/settings", "/configuracoes"),
     ("/settings/loja-online", "/loja-online"),
-    ("/settings/{tab}", "/configuracoes"),
     ("/suppliers", "/fornecedores"),
     ("/activities", "/avisos"),
     ("/os/new", "/os/nova"),
@@ -85,7 +84,11 @@ const LEGACY_PATHS: [(&str, &str); 19] = [
 #[cfg(feature = "server")]
 fn legacy_redirect(to: String, query: Option<String>) -> dioxus::server::axum::response::Redirect {
     let to = match query.filter(|q| !q.is_empty()) {
-        Some(q) => format!("{to}?{q}"),
+        // a consulta vem antes do #
+        Some(q) => match to.split_once('#') {
+            Some((path, hash)) => format!("{path}?{q}#{hash}"),
+            None => format!("{to}?{q}"),
+        },
         None => to,
     };
     dioxus::server::axum::response::Redirect::permanent(&to)
@@ -228,7 +231,7 @@ fn main() {
         for (old, new) in LEGACY_PATHS {
             r = r.route(old, get(move |q: dioxus::server::axum::extract::RawQuery| async move { legacy_redirect(new.to_string(), q.0) }));
         }
-        for (old, prefix) in [("/l/{key}", "/store/"), ("/form/{key}", "/formulario/")] {
+        for (old, prefix) in [("/l/{key}", "/store/"), ("/form/{key}", "/formulario/"), ("/settings/{key}", "/configuracoes#")] {
             r = r.route(old, get(move |dioxus::server::axum::extract::Path(key): dioxus::server::axum::extract::Path<String>, q: dioxus::server::axum::extract::RawQuery| async move {
                 let key = if key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') { key } else { String::new() };
                 legacy_redirect(format!("{prefix}{key}"), q.0)
