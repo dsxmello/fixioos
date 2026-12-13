@@ -742,3 +742,10 @@ html.font-system body, html.font-system button, html.font-system input, html.fon
 .fund-actions { display: flex; gap: 8px; }
 .fund-actions .ok-btn { flex: 1; background: #16a34a; color: #fff; text-align: center; font-weight: 800; letter-spacing: .06em; }
 .fund-actions .round-btn { width: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+/* --- Orçamento criado (tela de sucesso do TS) --- */
+.quote-done { text-align: center; justify-items: center; }
+.done-icon { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); animation: icon-pop .4s var(--ease-dec); }
+.done-icon .icon { font-size: 40px; font-variation-settings: "FILL" 1; }
+.link-box { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--md-sys-color-surface-container-high); border: 1px solid var(--line); text-align: left; }
+.link-box .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: .7rem; }
+.quote-done .actions { width: 100%; justify-content: center; }

@@ -40,6 +40,18 @@ pub async fn list_quotes(filter: String) -> Result<Vec<QuoteCard>, ServerFnError
     crate::api::db::Db::new().await?.get("service_orders", &q).await
 }
 
+/// Um orçamento recém-criado (número e link para a tela de sucesso).
+#[server]
+pub async fn quote_card(id: String) -> Result<QuoteCard, ServerFnError> {
+    use crate::api::{db::*, sb::fail};
+    check_id(&id)?;
+    let rows: Vec<QuoteCard> = Db::new().await?.get("service_orders", &[
+        ("select", "id,os_number,client_name,client_phone,device_model,defect_reported,total_price,status,approved_by_client,public_token,updated_at".to_string()),
+        ("id", format!("eq.{id}")),
+    ]).await?;
+    rows.into_iter().next().ok_or_else(|| fail("Orçamento não encontrado."))
+}
+
 fn share_message(base: &str, q: &QuoteCard) -> String {
     let first = q.client_name.split_whitespace().next().unwrap_or_default();
     let link = q.public_token.as_deref().map(|t| format!("{base}/tracking/{t}")).unwrap_or_default();
@@ -54,7 +66,9 @@ fn share_message(base: &str, q: &QuoteCard) -> String {
 #[component]
 pub fn Quotes() -> Element {
     let mut filter = use_signal(|| "waiting".to_string());
-    let list = use_resource(move || list_quotes(filter()));
+    let mut list = use_resource(move || list_quotes(filter()));
+    let mut created = use_signal(|| None::<QuoteCard>);
+    let mut copied = use_signal(|| false);
     let base = use_resource(api::public_url);
     let nav = navigator();
     let mut new = use_signal(|| None::<NewOs>);
@@ -82,7 +96,10 @@ pub fn Quotes() -> Element {
                     }
                 }
                 part.set((false, String::new(), 0.0, None));
-                nav.push(Route::OsDetail { id });
+                match quote_card(id.clone()).await {
+                    Ok(q) => { new.set(None); copied.set(false); created.set(Some(q)); list.restart(); }
+                    Err(_) => { nav.push(Route::OsDetail { id }); }
+                }
             }
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
@@ -97,6 +114,37 @@ pub fn Quotes() -> Element {
             }
             button { class: "fab", aria_label: "Novo Orçamento", onclick: move |_| new.set(Some(NewOs::default())),
                 span { class: "icon", aria_hidden: "true", "add" } span { "Novo Orçamento" } }
+            if let Some(q) = created() {
+                div { class: "modal-scrim", onclick: move |_| created.set(None) }
+                div { class: "card form sheet quote-done", role: "dialog", aria_modal: "true", aria_label: "Orçamento criado",
+                    span { class: "done-icon", aria_hidden: "true", span { class: "icon", "check_circle" } }
+                    h2 { "Orçamento #{q.os_number.unwrap_or_default()} criado!" }
+                    p { class: "muted small", "Envie o link para o cliente. Quando ele aprovar, a OS é gerada automaticamente com " strong { "este mesmo link" } "." }
+                    if let Some(tk) = q.public_token.clone().filter(|_| !base_url.is_empty()) {
+                        div { class: "link-box",
+                            span { class: "icon accent", aria_hidden: "true", "link" }
+                            span { class: "mono", "{base_url}/tracking/{tk}" }
+                            button { r#type: "button", class: "tonal small", onclick: {
+                                    let url = format!("{base_url}/tracking/{tk}");
+                                    move |_| { document::eval(&format!("navigator.clipboard.writeText({})", serde_json::to_string(&url).unwrap_or_default())); copied.set(true); }
+                                },
+                                span { class: "icon", aria_hidden: "true", if copied() { "check" } else { "content_copy" } } if copied() { " Copiado" } else { " Copiar" } }
+                        }
+                    }
+                    div { class: "actions",
+                        if let Some(phone) = q.client_phone.as_ref().filter(|p| !p.is_empty() && !base_url.is_empty()) {
+                            a { class: "btn", target: "_blank", rel: "noopener noreferrer",
+                                href: "https://wa.me/{wa_phone(phone)}?text={url_encode(&share_message(&base_url, &q))}",
+                                span { class: "icon", aria_hidden: "true", "chat" } " Enviar no WhatsApp" }
+                        }
+                        button { r#type: "button", class: "secondary", onclick: move |_| { created.set(None); new.set(Some(NewOs::default())); }, "Criar Outro" }
+                    }
+                    div { class: "actions",
+                        Link { class: "link", to: Route::OsDetail { id: q.id.clone() }, "Ver orçamento" }
+                        button { r#type: "button", class: "link", onclick: move |_| created.set(None), "Fechar" }
+                    }
+                }
+            }
             if let Some(os) = new() {
                 div { class: "modal-scrim", onclick: move |_| new.set(None) }
                 form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Novo orçamento", onsubmit: create,
