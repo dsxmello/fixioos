@@ -3,6 +3,6 @@
 Hospedadas no próprio app, sem chamadas ao Google.
 
 - `jakarta.woff2`: Plus Jakarta Sans (subconjunto latino), licença SIL Open Font License 1.1.
-- `symbols.woff2`: Material Symbols Rounded, só os ícones usados no menu, licença Apache 2.0.
+- `symbols.woff2`: Material Symbols Rounded, só os ícones listados em `icons.txt`, licença Apache 2.0.
 
-Para um ícone novo, inclua o nome em `icon_names` ao baixar de novo o arquivo do Google Fonts.
+Para um ícone novo, acrescente o nome em `icons.txt` (ordem alfabética) e baixe de novo: a URL do Google Fonts é `css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400..600,0..1,0&icon_names=<conteúdo de icons.txt>`.

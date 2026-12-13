@@ -1,7 +1,9 @@
 //! Inteligência artificial (Google Gemini): abrir OS a partir de texto/fala, assistente
 //! técnico, análise de estoque e textos para o cliente. Só para usuários logados, para
 //! ninguém de fora gastar a chave. Sem GEMINI_API_KEY, as telas avisam e nada quebra.
-use crate::models::{NewOs, OsItem, brl};
+use crate::models::NewOs;
+#[cfg(feature = "server")]
+use crate::models::{OsItem, brl};
 use crate::ui::*;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};

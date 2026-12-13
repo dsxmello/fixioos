@@ -250,3 +250,30 @@ mod greet_tests {
         assert_eq!(super::greeting_at(seg), ("Bom Dia!", "segunda-feira, 14 de dezembro".into()));
     }
 }
+
+/// Timestamp do banco ("2026-12-13T14:20:00.123+00:00" ou "...Z") -> dia local "AAAA-MM-DD" no fuso dado.
+pub fn local_day(ts: &str, tz: &str) -> Option<String> {
+    let days = days_from_civil(ts.get(..10)?)?;
+    let hm = |s: &str| -> Option<i64> { Some(s.get(0..2)?.parse::<i64>().ok()? * 60 + s.get(3..5)?.parse::<i64>().ok()?) };
+    let mins = hm(ts.get(11..16)?)?;
+    let rest = &ts[16..];
+    // Fuso do registro: depois dos segundos/frações; sem fuso = UTC
+    let off = match rest.rfind(['+', '-']) {
+        Some(i) => { let o = hm(&rest[i + 1..])?; if &rest[i..i + 1] == "-" { -o } else { o } }
+        None => 0,
+    };
+    let tzm = { let o = hm(tz.get(1..)?)?; if tz.starts_with('-') { -o } else { o } };
+    let local = days * 1440 + mins - off + tzm;
+    Some(iso_date(local.div_euclid(1440)))
+}
+
+#[cfg(test)]
+mod local_day_tests {
+    #[test]
+    fn fuso() {
+        assert_eq!(super::local_day("2026-12-14T01:30:00+00:00", "-03:00").as_deref(), Some("2026-12-13"));
+        assert_eq!(super::local_day("2026-12-14T01:30:00.123Z", "-03:00").as_deref(), Some("2026-12-13"));
+        assert_eq!(super::local_day("2026-12-13T22:00:00-03:00", "-03:00").as_deref(), Some("2026-12-13"));
+        assert_eq!(super::local_day("lixo", "-03:00"), None);
+    }
+}
