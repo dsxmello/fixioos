@@ -575,3 +575,13 @@ button.block { width: 100%; }
 .avatar { width: 44px; height: 44px; flex: none; border-radius: 16px; display: grid; place-items: center; font-weight: 800; font-size: 1.1rem; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); }
 .wa-btn { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; background: #25d366; color: #fff; text-decoration: none; transition: scale .2s var(--ease-std), background-color .2s; }
 .wa-btn:hover { background: #20bd5a; } .wa-btn:active { scale: .92; }
+/* --- Contratos (igual ao TypeScript) --- */
+.contract-card { display: grid; gap: 6px; padding: 18px 20px; color: var(--fg); text-decoration: none; background: var(--card); transition: background-color .2s var(--ease-std), scale .2s var(--ease-std); }
+.contract-card:hover { background: var(--md-sys-color-surface-container-high); }
+.contract-card:active { scale: .995; }
+.contract-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mono-pill { font-family: ui-monospace, monospace; font-size: .75rem; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); padding: 2px 10px; border-radius: 999px; }
+.contract-device { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.contract-who { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .85rem; }
+.contract-who .icon { font-size: 18px; }
+.chip .count { margin-left: 2px; font-size: .7rem; font-weight: 700; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); }

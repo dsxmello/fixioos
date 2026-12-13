@@ -696,26 +696,63 @@ pub fn SignaturePad(on_sign: EventHandler<String>, label: String) -> Element {
 #[component]
 pub fn Contracts() -> Element {
     let list = use_resource(list_contracts);
+    let mut tab = use_signal(|| "all");
+    let mut search = use_signal(String::new);
+    let signed = |s: &str| matches!(s, "signed" | "paid" | "delivered");
+    let items = match &*list.read() { Some(Ok(i)) => i.clone(), _ => vec![] };
+    let count = |k: &str| items.iter().filter(|c| match k { "all" => true, "signed" => signed(&c.status), k => c.status == k }).count();
+    let q = search().to_lowercase();
     rsx! {
         main { class: "page",
             header { class: "page-head",
                 h1 { "Contratos" }
-                Link { class: "btn", to: Route::ContractNew {}, "+ Contrato" }
+                Link { class: "btn desktop-only", to: Route::ContractNew {}, "+ Contrato" }
+            }
+            Link { class: "fab", to: Route::ContractNew {}, aria_label: "Novo contrato",
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Situação do contrato",
+                for (k, label) in [("all", "Todos"), ("awaiting_client_form", "Aguardando Cliente"), ("pending_signature", "Contrato Gerado"), ("signed", "Assinados")] {
+                    button { role: "tab", aria_selected: tab() == k, class: if tab() == k { "chip active" } else { "chip" }, onclick: move |_| tab.set(k),
+                        "{label} " span { class: "count", "{count(k)}" } }
+                }
+            }
+            div { class: "searchbar",
+                span { class: "icon", aria_hidden: "true", "search" }
+                input { r#type: "search", placeholder: "Buscar por cliente, CPF, modelo ou nº do contrato...", aria_label: "Buscar", value: search, oninput: move |e| search.set(e.value()) }
             }
             match &*list.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { div { class: "os-list", for i in 0..3 { div { key: "{i}", class: "card skeleton" } } } },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum contrato ainda." } },
-                Some(Ok(items)) => rsx! {
-                    ul { class: "os-list",
-                        for c in items.iter() {
-                            li { key: "{c.id}", class: "card",
-                                div { class: "os-head",
-                                    Link { to: Route::ContractView { id: c.id.clone() }, strong { "{c.contract_number} · {c.f.buyer_name}" } }
-                                    span { class: "badge", "{status_label(&c.status)}" }
+                Some(Ok(all)) => {
+                    let shown: Vec<_> = all.iter()
+                        .filter(|c| match tab() { "all" => true, "signed" => signed(&c.status), k => c.status == k })
+                        .filter(|c| q.is_empty() || [&c.contract_number, &c.f.buyer_name, &c.f.buyer_document, &c.f.device_model].iter().any(|v| v.to_lowercase().contains(&q)))
+                        .cloned().collect();
+                    rsx! {
+                        if shown.is_empty() {
+                            div { class: "empty-state card", span { class: "icon", aria_hidden: "true", "description" } p { "Nenhum contrato encontrado." } }
+                        }
+                        ul { class: "os-list single",
+                            for c in shown {
+                                li { key: "{c.id}",
+                                    Link { class: "card contract-card", to: Route::ContractView { id: c.id.clone() },
+                                        div { class: "contract-meta",
+                                            span { class: "mono-pill", "{c.contract_number}" }
+                                            small { class: "muted", "{date_br(&c.created_at)}" }
+                                            span { class: if signed(&c.status) { "status-pill st-ok" } else if c.status == "awaiting_client_form" { "status-pill st-warn" } else { "status-pill" }, "{status_label(&c.status)}" }
+                                        }
+                                        div { class: "contract-device",
+                                            strong { "{c.f.device_model}" }
+                                            small { class: "muted", "{c.f.device_storage} • {c.f.device_color}" }
+                                        }
+                                        if c.status == "awaiting_client_form" {
+                                            p { class: "muted contract-who", span { class: "icon", aria_hidden: "true", "hourglass_top" } em { "Link de formulário enviado. Aguardando dados do cliente..." } }
+                                        } else {
+                                            p { class: "muted contract-who", span { class: "icon", aria_hidden: "true", "person" } "Comprador: " strong { "{c.f.buyer_name}" } }
+                                        }
+                                        span { class: "os-price", "{brl(c.f.total_value)}" }
+                                    }
                                 }
-                                p { "{c.f.device_model} {c.f.device_storage} {c.f.device_color}" }
-                                p { class: "price", "{brl(c.f.total_value)}" }
                             }
                         }
                     }
