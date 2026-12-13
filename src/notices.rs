@@ -83,7 +83,7 @@ pub fn Notices() -> Element {
     rsx! {
         main { class: "page narrow",
             header { class: "page-head",
-                h1 { "Avisos" }
+                div { h1 { "Avisos" } p { class: "muted sub", "Acompanhe tudo o que acontece na sua assistência." } }
                 button { onclick: move |_| new.set(Some((String::new(), String::new(), format!("{}T09:00", today_iso())))), "+ Lembrete" }
             }
             if let Some((t, b, d)) = new() {
@@ -211,7 +211,7 @@ pub fn Agenda() -> Element {
     rsx! {
         main { class: "page narrow",
             header { class: "page-head",
-                h1 { "Agenda" }
+                div { h1 { "Agenda" } p { class: "muted sub", "Prazos e Compromissos" } }
                 button { onclick: move |_| new.set(Some((String::new(), String::new(), format!("{}T09:00", today_iso())))), "+ Compromisso" }
             }
             if let Some((t, d, w)) = new() {

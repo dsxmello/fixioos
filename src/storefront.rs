@@ -541,7 +541,7 @@ pub fn OnlineStore() -> Element {
     let mut tab = use_signal(|| Tab::Requests);
     rsx! {
         main { class: "page narrow",
-            h1 { "Loja online" }
+            div { h1 { "Vitrine Online" } p { class: "muted sub", "Gerencie os produtos em destaque na sua loja" } }
             nav { class: "chips", role: "tablist",
                 for (t, l) in [(Tab::Requests, "Pedidos do site"), (Tab::Items, "Vitrine"), (Tab::Settings, "Configurar loja")] {
                     button { role: "tab", aria_selected: tab() == t, class: if tab() == t { "chip active" } else { "chip" }, onclick: move |_| tab.set(t), "{l}" }
