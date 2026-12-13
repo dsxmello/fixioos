@@ -76,7 +76,7 @@ pub fn Dashboard() -> Element {
         main { class: "page",
             crate::onboarding::Onboarding {}
             header { class: "page-head",
-                h1 { "Painel" }
+                Greeting {}
                 div { class: "actions",
                     Link { class: "btn", to: crate::Route::OsNew {}, "+ Nova OS" }
                     Link { class: "btn", to: crate::Route::Pdv {}, "Vender" }
@@ -125,6 +125,21 @@ pub fn Dashboard() -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+/// "Boa Tarde! Nome" e a data, como no site oficial. Calculado só no navegador (hora local).
+#[component]
+fn Greeting() -> Element {
+    let me = use_resource(crate::layout::me);
+    let mut g = use_signal(|| None::<(&'static str, String)>);
+    use_effect(move || g.set(Some(crate::ui::greeting())));
+    let name = me.read().as_ref().and_then(|r| r.as_ref().ok()).map(|m| m.name.clone()).unwrap_or_default();
+    rsx! {
+        div {
+            h1 { class: "greet", if let Some((hello, _)) = g() { "{hello} " } else { "Painel " } em { "{name}" } }
+            if let Some((_, date)) = g() { p { class: "greet-date", "{date}" } }
         }
     }
 }

@@ -9,6 +9,7 @@ mod dashboard;
 mod financial;
 mod flow;
 mod inventory;
+mod layout;
 mod ui;
 mod models;
 mod notices;
@@ -44,6 +45,10 @@ use storefront::{OnlineStore, Store, StoreProduct};
 use os::{OsDetail, OsEdit, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
+const THEME_CSS: Asset = asset!("/assets/theme.css");
+// Fontes no próprio servidor: sem chamadas ao Google (privacidade e velocidade)
+const FONT_TEXT: Asset = asset!("/assets/fonts/jakarta.woff2");
+const FONT_ICONS: Asset = asset!("/assets/fonts/symbols.woff2");
 
 #[derive(Routable, Clone, PartialEq)]
 pub enum Route {
@@ -62,6 +67,13 @@ pub enum Route {
     Store { slug: String },
     #[route("/store/:slug/p/:product")]
     StoreProduct { slug: String, product: String },
+    #[redirect("/dashboard", || Route::Dashboard {})]
+    #[redirect("/calendar", || Route::Agenda {})]
+    #[redirect("/inventory", || Route::Inventory {})]
+    #[redirect("/financial", || Route::Financial {})]
+    #[redirect("/settings", || Route::SettingsPage {})]
+    #[redirect("/showcase", || Route::OnlineStore {})]
+    #[redirect("/catalog", || Route::Services {})]
     #[redirect("/l/:slug", |slug: String| Route::Store { slug })]
     #[redirect("/store/:slug/s/:model", |slug: String, model: String| { let _ = model; Route::Store { slug } })]
     #[route("/contrato/:token")]
@@ -146,6 +158,10 @@ fn main() {
 fn App() -> Element {
     rsx! {
         document::Title { "fixioOS" }
+        document::Script { {layout::EARLY_THEME_JS} }
+        document::Link { rel: "preload", href: FONT_TEXT, r#as: "font", r#type: "font/woff2", crossorigin: "anonymous" }
+        document::Style { {format!("@font-face{{font-family:'Plus Jakarta Sans';font-weight:400 800;font-display:swap;src:url({FONT_TEXT}) format('woff2')}}@font-face{{font-family:'Material Symbols Rounded';font-weight:400 600;font-display:block;src:url({FONT_ICONS}) format('woff2')}}")} }
+        document::Stylesheet { href: THEME_CSS }
         document::Stylesheet { href: CSS }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
         Router::<Route> {}
@@ -222,32 +238,7 @@ fn Authed() -> Element {
     };
     match active() {
         None => rsx! { p { class: "page muted", "Carregando…" } },
-        Some(Ok(true)) => rsx! {
-            header { class: "topbar",
-                strong { "fixioOS" }
-                nav {
-                    Link { to: Route::Dashboard {}, "Painel" }
-                    Link { to: Route::OsList {}, "OS" }
-                    Link { to: Route::Board {}, "Mesa" }
-                    Link { to: Route::Quotes {}, "Orçamentos" }
-                    Link { to: Route::Parts {}, "Encomendas" }
-                    Link { to: Route::Pdv {}, "PDV" }
-                    Link { to: Route::Cash {}, "Caixa" }
-                    Link { to: Route::Financial {}, "Financeiro" }
-                    Link { to: Route::Notices {}, "Avisos" }
-                    Link { to: Route::Agenda {}, "Agenda" }
-                    Link { to: Route::Contracts {}, "Contratos" }
-                    Link { to: Route::OnlineStore {}, "Loja online" }
-                    Link { to: Route::Assistant {}, "Assistente IA" }
-                    Link { to: Route::SettingsPage {}, "Configurações" }
-                    Link { to: Route::Clients {}, "Clientes" }
-                    Link { to: Route::Inventory {}, "Estoque" }
-                    Link { to: Route::Films {}, "Películas" }
-                }
-                button { class: "link", onclick: logout, "Sair" }
-            }
-            Outlet::<Route> {}
-        },
+        Some(Ok(true)) => rsx! { layout::Shell { on_logout: move |_| { spawn(logout(())); } } },
         _ => {
             nav.replace(Route::Login {});
             rsx! {}

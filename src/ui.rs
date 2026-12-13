@@ -222,3 +222,31 @@ mod err_tests {
         assert_eq!(super::clean_err(&"Falhou"), "Falhou");
     }
 }
+
+/// ("Boa Tarde!", "domingo, 13 de dezembro") no horário local.
+pub fn greeting() -> (&'static str, String) {
+    greeting_at(js_now_secs())
+}
+
+pub fn greeting_at(local_secs: u64) -> (&'static str, String) {
+    const WD: [&str; 7] = ["quinta-feira", "sexta-feira", "sábado", "domingo", "segunda-feira", "terça-feira", "quarta-feira"];
+    const MO: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    let days = (local_secs / 86_400) as i64;
+    let (_, m, d) = civil_from_days(days);
+    let h = (local_secs / 3600) % 24;
+    let hello = if h < 12 { "Bom Dia!" } else if h < 18 { "Boa Tarde!" } else { "Boa Noite!" };
+    let wd = WD[days.rem_euclid(7) as usize]; // 1970-01-01 foi quinta
+    (hello, format!("{wd}, {d} de {}", MO[(m as usize).saturating_sub(1).min(11)]))
+}
+
+#[cfg(test)]
+mod greet_tests {
+    #[test]
+    fn saudacao() {
+        // 2026-12-13 14:20 (domingo)
+        let secs = super::days_from_civil("2026-12-13").unwrap() as u64 * 86_400 + 14 * 3600 + 20 * 60;
+        assert_eq!(super::greeting_at(secs), ("Boa Tarde!", "domingo, 13 de dezembro".into()));
+        let seg = super::days_from_civil("2026-12-14").unwrap() as u64 * 86_400 + 9 * 3600;
+        assert_eq!(super::greeting_at(seg), ("Bom Dia!", "segunda-feira, 14 de dezembro".into()));
+    }
+}

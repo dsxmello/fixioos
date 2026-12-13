@@ -272,6 +272,7 @@ enum Tab {
     Store,
     Account,
     Team,
+    Look,
 }
 
 #[component]
@@ -281,12 +282,13 @@ pub fn SettingsPage() -> Element {
         main { class: "page narrow",
             h1 { "Configurações" }
             nav { class: "chips", role: "tablist",
-                for (t, l) in [(Tab::Store, "Dados da loja"), (Tab::Account, "Cashback e taxas"), (Tab::Team, "Equipe")] {
+                for (t, l) in [(Tab::Store, "Dados da loja"), (Tab::Account, "Cashback e taxas"), (Tab::Team, "Equipe"), (Tab::Look, "Aparência")] {
                     button { role: "tab", aria_selected: tab() == t, class: if tab() == t { "chip active" } else { "chip" }, onclick: move |_| tab.set(t), "{l}" }
                 }
             }
             match tab() {
                 Tab::Team => rsx! { TeamTab {} },
+                Tab::Look => rsx! { crate::layout::ThemePicker {} },
                 t => rsx! { ProfileTab { account: t == Tab::Account } },
             }
         }

@@ -1,0 +1,248 @@
+//! Moldura do app logado, igual à do site oficial: menu lateral com grupos, cartão da
+//! loja e tema (cor + claro/escuro) salvo no perfil.
+use crate::Route;
+use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Me {
+    pub name: String,
+    pub store: String,
+    pub logo: Option<String>,
+    pub color: String,
+    pub dark: bool,
+    pub admin: bool,
+}
+
+pub const THEMES: [(&str, &str); 11] = [
+    ("blue", "Azul"), ("indigo", "Índigo"), ("purple", "Roxo"), ("pink", "Rosa"), ("red", "Vinho"), ("orange", "Laranja"),
+    ("yellow", "Âmbar"), ("green", "Verde"), ("teal", "Verde-água"), ("cyan", "Ciano"), ("slate", "Grafite"),
+];
+
+/// Cores antigas (hex) ou desconhecidas caem no roxo padrão, como no app oficial.
+pub fn theme_or_default(c: &str) -> &'static str {
+    THEMES.iter().find(|(v, _)| *v == c).map(|(v, _)| *v).unwrap_or("purple")
+}
+
+#[server]
+pub async fn me() -> Result<Me, ServerFnError> {
+    use crate::api::sb::*;
+    let db = crate::api::db::Db::new().await?;
+    let tenant = db.tenant().await?;
+    #[derive(Deserialize)]
+    struct P {
+        store_name: Option<String>,
+        logo_url: Option<String>,
+        primary_color: Option<String>,
+        theme_preference: Option<String>,
+        role: Option<String>,
+    }
+    let rows: Vec<P> = db.get("profiles", &[("select", "store_name,logo_url,primary_color,theme_preference,role".into()), ("user_id", format!("eq.{tenant}"))]).await?;
+    let p = rows.into_iter().next();
+    #[derive(Deserialize, Default)]
+    struct U {
+        email: Option<String>,
+        #[serde(default)]
+        user_metadata: serde_json::Value,
+    }
+    let u: U = json(req(reqwest::Method::GET, "/auth/v1/user", Some(&db.token))?).await.unwrap_or_default();
+    let meta = |k: &str| u.user_metadata[k].as_str().map(str::to_string);
+    let name = meta("full_name").or_else(|| meta("name")).or_else(|| u.email.as_deref().and_then(|e| e.split('@').next()).map(str::to_string)).unwrap_or_default();
+    let first = name.split_whitespace().next().unwrap_or_default().to_string();
+    let p = p.as_ref();
+    Ok(Me {
+        name: first,
+        store: p.and_then(|p| p.store_name.clone()).unwrap_or_default(),
+        logo: p.and_then(|p| p.logo_url.clone()).filter(|l| l.starts_with("https://")),
+        color: theme_or_default(p.and_then(|p| p.primary_color.as_deref()).unwrap_or_default()).into(),
+        dark: p.and_then(|p| p.theme_preference.as_deref()) == Some("dark"),
+        admin: p.and_then(|p| p.role.as_deref()) == Some("ADMIN"),
+    })
+}
+
+#[server]
+pub async fn save_theme(color: String, dark: bool) -> Result<(), ServerFnError> {
+    let db = crate::api::db::Db::new().await?;
+    let tenant = db.tenant().await?;
+    db.patch_by("profiles", "user_id", &tenant, &serde_json::json!({
+        "primary_color": theme_or_default(&color), "theme_preference": if dark { "dark" } else { "light" },
+    }))
+    .await
+}
+
+/// Aplica o tema no <html> e guarda no navegador (o script do <head> usa no próximo load, sem piscar).
+pub fn apply_theme(color: &str, dark: bool) {
+    let c = theme_or_default(color);
+    document::eval(&format!(
+        "const r=document.documentElement; r.dataset.theme='{c}'; r.classList.toggle('dark',{dark}); localStorage.setItem('fx_theme','{c}'); localStorage.setItem('fx_dark','{dark}');"
+    ));
+}
+
+/// Roda antes do app desenhar: evita o clarão do tema errado.
+pub const EARLY_THEME_JS: &str = "(function(){var r=document.documentElement;r.dataset.theme=localStorage.getItem('fx_theme')||'purple';var d=localStorage.getItem('fx_dark');if(d==='true'||(d===null&&matchMedia('(prefers-color-scheme: dark)').matches))r.classList.add('dark');})();";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Group {
+    Hoje,
+    Atendimento,
+    Vendas,
+    Cadastros,
+    Gestao,
+}
+
+fn group_of(r: &Route) -> Group {
+    use Route::*;
+    match r {
+        Dashboard {} | Board {} | Notices {} => Group::Hoje,
+        Quotes {} | OsList {} | OsNew {} | OsDetail { .. } | OsEdit { .. } | Parts {} | Agenda {} | Contracts {} | ContractNew {} | ContractView { .. } | ContractEdit { .. } => Group::Atendimento,
+        Pdv {} | Cash {} | OnlineStore {} => Group::Vendas,
+        Inventory {} | Services {} | Clients {} | Suppliers {} | Films {} => Group::Cadastros,
+        _ => Group::Gestao,
+    }
+}
+
+#[component]
+fn Item(to: Route, icon: &'static str, label: &'static str) -> Element {
+    let cur = use_route::<Route>();
+    // Rotas filhas (OS > detalhe) acendem o item do pai
+    let active = cur == to || (cur.to_string().starts_with(&format!("{to}/")) && to != (Route::Dashboard {}));
+    rsx! {
+        Link { to, class: if active { "nav-item active" } else { "nav-item" }, aria_current: if active { "page" } else { "false" },
+            span { class: "icon", aria_hidden: "true", "{icon}" }
+            span { "{label}" }
+        }
+    }
+}
+
+#[component]
+fn NavGroup(id: Group, label: &'static str, children: Element) -> Element {
+    let cur = use_route::<Route>();
+    rsx! {
+        details { class: "nav-group", open: group_of(&cur) == id,
+            summary { span { class: "icon", aria_hidden: "true", "chevron_right" } "{label}" }
+            {children}
+        }
+    }
+}
+
+fn initials(s: &str) -> String {
+    let mut w = s.split_whitespace();
+    match (w.next(), w.next()) {
+        (Some(a), Some(b)) => a.chars().take(1).chain(b.chars().take(1)).collect::<String>().to_uppercase(),
+        (Some(a), None) => a.chars().take(2).collect::<String>().to_uppercase(),
+        _ => "FX".into(),
+    }
+}
+
+#[component]
+pub fn Shell(on_logout: EventHandler<()>) -> Element {
+    let me = use_resource(me);
+    let mut open = use_signal(|| false);
+    let cur = use_route::<Route>();
+    // Fecha o menu do celular ao trocar de página
+    use_effect(use_reactive!(|cur| { let _ = cur; open.set(false); }));
+    use_effect(move || {
+        if let Some(Ok(m)) = &*me.read() {
+            apply_theme(&m.color, m.dark);
+        }
+    });
+    let m = me.read().as_ref().and_then(|r| r.as_ref().ok()).cloned().unwrap_or_default();
+    rsx! {
+        div { class: if open() { "shell menu-open" } else { "shell" },
+            header { class: "mobile-bar",
+                button { class: "icon-btn", aria_label: "Abrir menu", aria_expanded: "{open()}", onclick: move |_| open.toggle(), span { class: "icon", "menu" } }
+                strong { if m.store.is_empty() { "fixioOS" } else { "{m.store}" } }
+            }
+            div { class: "scrim", onclick: move |_| open.set(false) }
+            aside { class: "sidebar", aria_label: "Menu",
+                Link { class: "store-card", to: Route::SettingsPage {},
+                    if let Some(l) = &m.logo { img { class: "avatar", src: "{l}", alt: "" } } else { span { class: "avatar", "{initials(&m.store)}" } }
+                    span { class: "who",
+                        strong { if m.name.is_empty() { "Minha conta" } else { "{m.name}" } }
+                        small { "{m.store}" }
+                    }
+                    span { class: "icon", aria_hidden: "true", "chevron_right" }
+                }
+                nav {
+                    NavGroup { id: Group::Hoje, label: "Hoje",
+                        Item { to: Route::Dashboard {}, icon: "space_dashboard", label: "Visão Geral" }
+                        Item { to: Route::Board {}, icon: "view_kanban", label: "Mesa de Reparo" }
+                        Item { to: Route::Notices {}, icon: "notifications", label: "Avisos" }
+                    }
+                    NavGroup { id: Group::Atendimento, label: "Atendimento",
+                        Item { to: Route::Quotes {}, icon: "request_quote", label: "Orçamentos" }
+                        Item { to: Route::OsList {}, icon: "build", label: "Ordens de Serviço" }
+                        Item { to: Route::Parts {}, icon: "local_shipping", label: "Encomendas" }
+                        Item { to: Route::Agenda {}, icon: "calendar_month", label: "Agenda" }
+                        Item { to: Route::Contracts {}, icon: "history_edu", label: "Contratos" }
+                    }
+                    NavGroup { id: Group::Vendas, label: "Vendas",
+                        Item { to: Route::Pdv {}, icon: "qr_code_scanner", label: "Frente de Caixa" }
+                        Item { to: Route::Cash {}, icon: "point_of_sale", label: "Caixa" }
+                        Item { to: Route::OnlineStore {}, icon: "storefront", label: "Vitrine Online" }
+                    }
+                    NavGroup { id: Group::Cadastros, label: "Cadastros",
+                        Item { to: Route::Inventory {}, icon: "inventory_2", label: "Estoque" }
+                        Item { to: Route::Services {}, icon: "devices", label: "Serviços" }
+                        Item { to: Route::Clients {}, icon: "people", label: "Clientes e Fornecedores" }
+                        Item { to: Route::Films {}, icon: "layers", label: "Películas" }
+                    }
+                    NavGroup { id: Group::Gestao, label: "Gestão",
+                        Item { to: Route::Financial {}, icon: "account_balance_wallet", label: "Financeiro" }
+                        Item { to: Route::Assistant {}, icon: "smart_toy", label: "Assistente IA" }
+                        if m.admin { Item { to: Route::Admin {}, icon: "admin_panel_settings", label: "Admin da Plataforma" } }
+                        Item { to: Route::SettingsPage {}, icon: "tune", label: "Configurações" }
+                    }
+                }
+                button { class: "nav-item logout", onclick: move |_| on_logout.call(()),
+                    span { class: "icon", aria_hidden: "true", "logout" }
+                    span { "Sair da Conta" }
+                }
+            }
+            div { class: "content", Outlet::<Route> {} }
+        }
+    }
+}
+
+/// Seletor de cor e modo (Configurações > Aparência).
+#[component]
+pub fn ThemePicker() -> Element {
+    let me = use_resource(me);
+    let mut color = use_signal(|| None::<String>);
+    let mut dark = use_signal(|| None::<bool>);
+    let mut msg = use_signal(|| None::<String>);
+    let m = me.read().as_ref().and_then(|r| r.as_ref().ok()).cloned().unwrap_or_default();
+    let c = color().unwrap_or(m.color.clone());
+    let d = dark().unwrap_or(m.dark);
+    let save = move |c: String, d: bool| async move {
+        apply_theme(&c, d);
+        msg.set(save_theme(c, d).await.err().map(|e| crate::ui::clean_err(&e)));
+    };
+    rsx! {
+        section { class: "card",
+            h2 { "Aparência" }
+            div { class: "chips", role: "radiogroup", aria_label: "Modo",
+                button { role: "radio", aria_checked: "{!d}", class: if !d { "chip active" } else { "chip" }, onclick: { let c = c.clone(); move |_| { dark.set(Some(false)); spawn(save(c.clone(), false)); } }, "Claro" }
+                button { role: "radio", aria_checked: "{d}", class: if d { "chip active" } else { "chip" }, onclick: { let c = c.clone(); move |_| { dark.set(Some(true)); spawn(save(c.clone(), true)); } }, "Escuro" }
+            }
+            div { class: "swatches", role: "radiogroup", aria_label: "Cor do tema",
+                for (v, name) in THEMES {
+                    button { key: "{v}", role: "radio", aria_checked: "{c == v}", aria_label: "{name}", title: "{name}",
+                        class: if c == v { "swatch active" } else { "swatch" }, "data-theme": "{v}",
+                        onclick: move |_| { color.set(Some(v.into())); spawn(save(v.into(), d)); } }
+                }
+            }
+            crate::ui::ErrorMsg { error: msg() }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tema() {
+        assert_eq!(super::theme_or_default("orange"), "orange");
+        assert_eq!(super::theme_or_default("#65558F"), "purple");
+        assert_eq!(super::initials("Loja Exemplo"), "LE");
+    }
+}
