@@ -50,6 +50,8 @@ pub struct OsSummary {
     pub approved_by_client: Option<bool>,
     #[serde(default)]
     pub service_order_items: Vec<ItemFlag>,
+    #[serde(default)]
+    pub technician: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

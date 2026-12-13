@@ -793,3 +793,9 @@ html.dark .flag-warn { color: #fbbf24; } html.dark .flag-ok2 { color: #34d399; }
 .group-row .spacer { flex: 1; }
 .group-row .round { width: 34px; height: 34px; }
 .group-row .round .icon { font-size: 18px; }
+/* --- Mesa: técnico e coluna Reprovado recolhível (igual ao TS) --- */
+.tech-filter { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.tech-filter select { min-width: 200px; }
+.column.collapsed { width: 56px; min-width: 56px; flex: 0 0 56px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 0; cursor: pointer; border: 1px solid var(--line); border-radius: 20px; background: var(--md-sys-color-surface-container-low); color: var(--muted); }
+.column.collapsed .vertical { writing-mode: vertical-rl; font-weight: 800; letter-spacing: .04em; }
+.dot-err { background: var(--err); }

@@ -414,7 +414,7 @@ pub async fn list_service_orders(
     let offset = (page.min(10_000) * PAGE_SIZE).to_string();
     let limit = PAGE_SIZE.to_string();
     let mut q = vec![
-        ("select", "id,os_number,client_name,device_model,status,total_price,created_at,photos,approved_by_client,service_order_items(on_order,procurement_status)".to_string()),
+        ("select", "id,os_number,client_name,device_model,status,total_price,created_at,photos,approved_by_client,technician,service_order_items(on_order,procurement_status)".to_string()),
         ("order", "created_at.desc".into()),
         ("limit", limit),
         ("offset", offset),

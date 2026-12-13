@@ -265,6 +265,7 @@ fn column_style(s: &str) -> (&'static str, &'static str) {
         "Orçado" => ("request_quote", "dot-info"),
         "Aguardando Peça" => ("local_shipping", "dot-warn"),
         "Concluído" => ("check_circle", "dot-ok"),
+        "Reprovado" => ("block", "dot-err"),
         _ => ("handshake", "dot-strong"),
     }
 }
@@ -281,7 +282,7 @@ pub fn age_days(created_at: &str, today: &str) -> i64 {
 pub fn Board() -> Element {
     let mut data = use_resource(|| async {
         let mut all = vec![];
-        for s in BOARD {
+        for s in BOARD.iter().chain(["Reprovado"].iter()) {
             all.extend(api::list_service_orders(String::new(), s.to_string(), 0).await?);
         }
         Ok::<_, ServerFnError>(all)
@@ -289,6 +290,8 @@ pub fn Board() -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut late_only = use_signal(|| false);
     let mut search = use_signal(String::new);
+    let mut tech = use_signal(String::new);
+    let mut show_rejected = use_signal(|| false);
     let mut dragging = use_signal(|| None::<String>);
     let mut over = use_signal(|| None::<&'static str>);
     let move_to = move |(id, to): (String, String)| async move {
@@ -317,13 +320,35 @@ pub fn Board() -> Element {
                 None => rsx! { div { class: "board", for i in 0..4 { div { key: "{i}", class: "card skeleton tall" } } } },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(all)) => {
+                    let mut techs: Vec<String> = all.iter().filter_map(|o| o.technician.clone()).map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+                    techs.sort();
+                    techs.dedup();
                     let shown: Vec<_> = all.iter()
-                        .filter(|o| !late_only() || (o.status != "Entregue" && age_days(&o.created_at, &today) >= 7))
+                        .filter(|o| tech().is_empty() || o.technician.as_deref().map(str::trim) == Some(tech().as_str()))
+                        .filter(|o| !late_only() || (!matches!(o.status.as_str(), "Entregue" | "Reprovado") && age_days(&o.created_at, &today) >= 7))
                         .filter(|o| q.is_empty() || o.client_name.to_lowercase().contains(&q) || o.device_model.to_lowercase().contains(&q) || o.os_number.is_some_and(|n| n.to_string() == q))
                         .cloned().collect();
+                    let rejected = shown.iter().filter(|o| o.status == "Reprovado").count();
                     rsx! {
+                        if !techs.is_empty() {
+                            label { class: "tech-filter",
+                                span { class: "icon", aria_hidden: "true", "engineering" }
+                                select { aria_label: "Filtrar por técnico", value: tech, onchange: move |e| tech.set(e.value()),
+                                    option { value: "", "Todos os técnicos" }
+                                    for t in techs.iter() { option { key: "{t}", value: "{t}", "{t}" } }
+                                }
+                            }
+                        }
                         div { class: "board",
-                            for col in BOARD {
+                            for col in BOARD.iter().copied().chain(["Reprovado"]) {
+                                if col == "Reprovado" && !show_rejected() {
+                                    button { key: "{col}", r#type: "button", class: "column collapsed", title: "Expandir coluna Reprovado", aria_label: "Expandir coluna Reprovado ({rejected})",
+                                        onclick: move |_| show_rejected.set(true),
+                                        span { class: "icon", aria_hidden: "true", "block" }
+                                        span { class: "vertical", "Reprovado" }
+                                        span { class: "count", "{rejected}" }
+                                    }
+                                } else {
                                 {
                                     let (icon, dot) = column_style(col);
                                     let cards: Vec<_> = shown.iter().filter(|o| o.status == col).cloned().collect();
@@ -341,12 +366,16 @@ pub fn Board() -> Element {
                                                 span { class: "icon", aria_hidden: "true", "{icon}" }
                                                 h2 { "{col}" }
                                                 span { class: "count", "{cards.len()}" }
+                                                if col == "Reprovado" {
+                                                    button { r#type: "button", class: "round", title: "Recolher coluna", aria_label: "Recolher coluna", onclick: move |_| show_rejected.set(false),
+                                                        span { class: "icon", aria_hidden: "true", "close_fullscreen" } }
+                                                }
                                             }
                                             if cards.is_empty() { p { class: "muted col-empty", "Nenhuma OS" } }
                                             for os in cards {
                                                 {
                                                     let age = age_days(&os.created_at, &today);
-                                                    let age_class = if col == "Entregue" { "" } else if age >= 7 { "age-red" } else if age >= 3 { "age-yellow" } else { "" };
+                                                    let age_class = if matches!(col, "Entregue" | "Reprovado") { "" } else if age >= 7 { "age-red" } else if age >= 3 { "age-yellow" } else { "" };
                                                     rsx! {
                                                         div { key: "{os.id}", class: "card board-card {age_class}", draggable: "true",
                                                             ondragstart: { let id = os.id.clone(); move |_| dragging.set(Some(id.clone())) },
@@ -378,6 +407,7 @@ pub fn Board() -> Element {
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
                         }
