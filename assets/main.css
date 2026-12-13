@@ -78,7 +78,7 @@ button.card.plain { width: 100%; text-align: left; font: inherit; color: inherit
 html.dark .badge.warn { color: #ffcc80; }
 .pdv { display: grid; gap: 16px; grid-template-columns: 1fr 380px; align-items: start; max-width: 1300px; }
 @media (max-width: 900px) { .pdv { grid-template-columns: 1fr; } }
-.cart { position: sticky; top: 64px; display: grid; gap: 8px; }
+.cart { position: sticky; top: 16px; display: grid; gap: 8px; }
 .cart h3 { margin: 8px 0 0; font-size: 1rem; }
 .qty { display: flex; align-items: center; gap: 6px; }
 .qty button { min-height: 32px; width: 32px; padding: 0; }
