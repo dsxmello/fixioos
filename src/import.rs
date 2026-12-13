@@ -128,10 +128,13 @@ pub fn to_templates(rows: &[ImportRow], group: bool) -> Vec<Value> {
 }
 
 #[server]
-pub async fn import_templates(rows: Vec<ImportRow>, group: bool) -> Result<usize, ServerFnError> {
+pub async fn import_templates(rows: Vec<ImportRow>, group: bool, supplier_id: Option<String>) -> Result<usize, ServerFnError> {
     use crate::api::{db::*, sb::fail};
     if rows.is_empty() || rows.len() > 2000 {
         return Err(fail("Nada para importar."));
+    }
+    if let Some(s) = &supplier_id {
+        check_id(s)?;
     }
     let ok = |s: &str, n: usize| text_ok(s, n);
     for r in &rows {
@@ -147,6 +150,7 @@ pub async fn import_templates(rows: Vec<ImportRow>, group: bool) -> Result<usize
     let mut all = to_templates(&rows, group);
     for t in &mut all {
         t["user_id"] = Value::String(tenant.clone());
+        t["supplier_id"] = supplier_id.clone().map_or(Value::Null, Value::String);
     }
     for chunk in all.chunks(100) {
         db.insert::<Value>("service_templates", &Value::Array(chunk.to_vec())).await?;
@@ -171,6 +175,8 @@ pub fn ImportButton(on_done: EventHandler<()>) -> Element {
     let mut group = use_signal(|| true);
     let mut busy = use_signal(|| false);
     let mut msg = use_signal(|| None::<Result<String, String>>);
+    let mut supplier = use_signal(|| None::<String>);
+    let suppliers = use_resource(|| crate::contacts::list_contacts("SUPPLIER".into()));
     let parsed = if input().trim().is_empty() { None } else { Some(parse(&input(), &mode(), value())) };
     let rows = match &parsed { Some(Ok((r, _))) => r.clone(), _ => vec![] };
     let count = to_templates(&rows, group()).len();
@@ -180,7 +186,7 @@ pub fn ImportButton(on_done: EventHandler<()>) -> Element {
             let rows = rows.clone();
             spawn(async move {
                 busy.set(true);
-                msg.set(Some(match import_templates(rows, group()).await {
+                msg.set(Some(match import_templates(rows, group(), supplier()).await {
                     Ok(n) => { input.set(String::new()); on_done.call(()); Ok(format!("{n} serviço(s) importado(s).")) }
                     Err(e) => Err(crate::ui::clean_err(&e)),
                 }));
@@ -202,7 +208,26 @@ pub fn ImportButton(on_done: EventHandler<()>) -> Element {
                 label { "JSON"
                     textarea { rows: 8, class: "mono", placeholder: "[ {{ \"modelo\": \"iPhone 11\", \"peca\": \"Tela\", \"custo\": 150 }} ]", value: input, oninput: move |e| input.set(e.value()) }
                 }
-                button { r#type: "button", class: "link", onclick: move |_| input.set(SAMPLE.into()), "Carregar exemplo" }
+                div { class: "import-tools",
+                    label { class: "btn secondary small", r#for: "import-file", span { class: "icon", aria_hidden: "true", "upload_file" } " Abrir arquivo .json" }
+                    input { id: "import-file", r#type: "file", accept: ".json,application/json", class: "visually-hidden",
+                        onchange: move |_| async move {
+                            let js = "const f = document.getElementById('import-file').files[0]; if (!f) return null; if (f.size > 2000000) return { err: 'Arquivo grande demais (máx. 2 MB).' }; const t = await f.text(); document.getElementById('import-file').value = ''; return { text: t };";
+                            if let Ok(v) = document::eval(js).await {
+                                if let Some(e) = v["err"].as_str() { msg.set(Some(Err(e.into()))); }
+                                if let Some(t) = v["text"].as_str() { msg.set(None); input.set(t.into()); }
+                            }
+                        } }
+                    button { r#type: "button", class: "link", onclick: move |_| input.set(SAMPLE.into()), "Carregar exemplo" }
+                }
+                label { "Fornecedor (opcional)"
+                    select { onchange: move |e| supplier.set(Some(e.value()).filter(|v| !v.is_empty())),
+                        option { value: "", "—" }
+                        if let Some(Ok(list)) = &*suppliers.read() {
+                            for s in list.iter() { option { key: "{s.id}", value: "{s.id}", selected: supplier().as_deref() == Some(s.id.as_str()), "{s.name}" } }
+                        }
+                    }
+                }
                 div {
                     small { class: "muted", "Quando a lista só tem o custo, o preço de venda é:" }
                     div { class: "chips", role: "radiogroup", aria_label: "Margem sobre o custo",
