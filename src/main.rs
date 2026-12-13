@@ -16,6 +16,7 @@ mod pay;
 mod pdv;
 mod public;
 mod settings;
+mod storefront;
 
 use dioxus::prelude::*;
 use cash::Cash;
@@ -30,6 +31,7 @@ use public::Tracking;
 use contracts::{ContractClientForm, ContractEdit, ContractNew, ContractPublic, ContractView, Contracts};
 use auth::{AuthCallback, ResetPassword};
 use settings::SettingsPage;
+use storefront::{OnlineStore, Store, StoreProduct};
 use os::{OsDetail, OsEdit, OsList, OsNew};
 
 const CSS: Asset = asset!("/assets/main.css");
@@ -45,6 +47,11 @@ pub enum Route {
     AuthCallback {},
     #[route("/reset-password")]
     ResetPassword {},
+    #[route("/store/:slug")]
+    Store { slug: String },
+    #[route("/store/:slug/p/:product")]
+    StoreProduct { slug: String, product: String },
+    #[redirect("/l/:slug", |slug: String| Route::Store { slug })]
     #[route("/contrato/:token")]
     ContractPublic { token: String },
     #[route("/formulario/:token")]
@@ -90,6 +97,8 @@ pub enum Route {
     SettingsPage {},
     #[route("/contracts")]
     Contracts {},
+    #[route("/loja-online")]
+    OnlineStore {},
     #[route("/contracts/new")]
     ContractNew {},
     #[route("/contracts/:id")]
@@ -202,6 +211,7 @@ fn Authed() -> Element {
                     Link { to: Route::Notices {}, "Avisos" }
                     Link { to: Route::Agenda {}, "Agenda" }
                     Link { to: Route::Contracts {}, "Contratos" }
+                    Link { to: Route::OnlineStore {}, "Loja online" }
                     Link { to: Route::SettingsPage {}, "Configurações" }
                     Link { to: Route::Clients {}, "Clientes" }
                     Link { to: Route::Inventory {}, "Estoque" }

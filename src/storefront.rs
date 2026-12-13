@@ -1,0 +1,733 @@
+//! Loja online: página pública da loja (produtos da vitrine, serviços e pedido de orçamento),
+//! página do produto, e na área logada a vitrine, a configuração da loja e os pedidos do site.
+use crate::Route;
+use crate::models::brl;
+use crate::public::{url_encode, wa_phone};
+use crate::ui::*;
+use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Item {
+    pub id: String,
+    pub slug: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub price: f64,
+    pub images: Vec<String>,
+    pub status: Option<String>,
+    pub category: Option<String>,
+    pub condition: Option<String>,
+    pub warranty: Option<String>,
+    /// Só na área logada (tabela showcase_item_costs).
+    #[serde(skip_deserializing)]
+    pub price_cost: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PublicService {
+    pub line_name: Option<String>,
+    pub device_name: Option<String>,
+    pub service_name: Option<String>,
+    pub description: Option<String>,
+    pub repair_time: Option<String>,
+    pub price_from: Option<f64>,
+    pub price_mode: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct StoreInfo {
+    pub name: String,
+    pub slug: String,
+    pub tagline: String,
+    pub about: String,
+    pub address: String,
+    pub whatsapp: String,
+    pub phone: String,
+    pub instagram: String,
+    pub hours: String,
+    pub warranty: String,
+    pub maps_url: String,
+    pub hero: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct StorePage {
+    pub store: StoreInfo,
+    pub products: Vec<Item>,
+    pub services: Vec<PublicService>,
+}
+
+fn valid_slug(s: &str) -> bool {
+    (3..=40).contains(&s.len()) && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Só links http(s): o texto vem da configuração da loja e vai para href/src.
+fn safe_url(u: &str) -> String {
+    if u.starts_with("https://") || u.starts_with("http://") { u.to_string() } else { String::new() }
+}
+
+#[cfg(feature = "server")]
+fn store_info(v: &serde_json::Value) -> StoreInfo {
+    let c = &v["config"];
+    let s = |k: &str| c[k].as_str().unwrap_or_default().trim().to_string();
+    StoreInfo {
+        name: v["name"].as_str().map(str::to_string).unwrap_or_else(|| s("storeName")),
+        slug: v["slug"].as_str().unwrap_or_default().to_string(),
+        tagline: s("tagline"),
+        about: s("aboutText"),
+        address: if s("fullAddress").is_empty() { s("address") } else { s("fullAddress") },
+        whatsapp: s("whatsapp"),
+        phone: s("phone"),
+        instagram: s("instagramHandle"),
+        hours: s("openingHours"),
+        warranty: s("warrantyText"),
+        maps_url: safe_url(&s("googleMapsUrl")),
+        hero: safe_url(&s("heroImageUrl")),
+    }
+}
+
+#[server]
+pub async fn store_page(slug: String) -> Result<Option<StorePage>, ServerFnError> {
+    use crate::api::sb::*;
+    use reqwest::Method;
+    use serde_json::{Value, json};
+    let slug = slug.trim().to_lowercase();
+    if !valid_slug(&slug) {
+        return Ok(None);
+    }
+    let rows: Vec<Value> = json(req(Method::POST, "/rest/v1/rpc/get_public_store", None)?.json(&json!({ "p_slug": slug }))).await?;
+    let Some(v) = rows.into_iter().next() else { return Ok(None) };
+    let c = &v["config"];
+    let show = |k: &str| c["storefront"][k].as_bool().unwrap_or(true);
+    let owner = c["ownerUserId"].as_str().unwrap_or_default();
+    let products: Vec<Item> = if show("products") && is_uuid(owner) {
+        json(req(Method::GET, "/rest/v1/showcase_items", None)?.query(&[
+            ("select", "id,slug,title,description,price,images,status,category,condition,warranty".to_string()),
+            ("user_id", format!("eq.{owner}")),
+            ("status", "eq.active".into()),
+            ("order", "created_at.desc".into()),
+            ("limit", "200".into()),
+        ]))
+        .await
+        .unwrap_or_default()
+    } else {
+        vec![]
+    };
+    let services: Vec<PublicService> = json(req(Method::POST, "/rest/v1/rpc/get_public_services", None)?.json(&json!({ "p_slug": slug })))
+        .await
+        .unwrap_or_default();
+    Ok(Some(StorePage { store: store_info(&v), products, services }))
+}
+
+#[server]
+pub async fn product_page(slug: String, product: String) -> Result<Option<(StoreInfo, Item)>, ServerFnError> {
+    use crate::api::sb::*;
+    use serde_json::json;
+    if !valid_slug(&slug.to_lowercase()) || product.len() > 120 {
+        return Ok(None);
+    }
+    let v: serde_json::Value = json(req(reqwest::Method::POST, "/rest/v1/rpc/get_public_product", None)?
+        .json(&json!({ "p_store_slug": slug, "p_product_slug": product })))
+    .await?;
+    if v.is_null() {
+        return Ok(None);
+    }
+    let mut p = v["product"].clone();
+    if let Some(o) = p.as_object_mut() {
+        o.retain(|_, x| !x.is_null());
+    }
+    let item: Item = serde_json::from_value(p).map_err(|_| fail("Produto inválido."))?;
+    Ok(Some((store_info(&v["store"]), item)))
+}
+
+/// Pedido de orçamento pelo site. O banco limita a 5 pedidos por hora por número.
+#[server]
+pub async fn send_request(slug: String, name: String, phone: String, device: String, service: String, message: String, source: String, reference: String) -> Result<(), ServerFnError> {
+    use crate::api::sb::*;
+    if !matches!(source.as_str(), "loja" | "servico" | "produto") || [&name, &phone, &device, &service, &reference].iter().any(|v| v.len() > 200) || message.len() > 1000 {
+        return Err(fail("Dados inválidos."));
+    }
+    send(req(reqwest::Method::POST, "/rest/v1/rpc/submit_store_request", None)?.json(&serde_json::json!({
+        "p_slug": slug, "p_name": name, "p_phone": phone, "p_device": device, "p_service": service,
+        "p_message": message, "p_source": source, "p_ref": reference,
+    })))
+    .await?;
+    Ok(())
+}
+
+#[component]
+fn RequestForm(slug: String, source: String, reference: String, device: String, service: String) -> Element {
+    let mut name = use_signal(String::new);
+    let mut phone = use_signal(String::new);
+    let mut dev = use_signal(|| device.clone());
+    let mut msg = use_signal(String::new);
+    let mut state = use_signal(|| None::<Result<(), String>>);
+    let submit = move |e: FormEvent| {
+        e.prevent_default();
+        let (slug, source, reference, service) = (slug.clone(), source.clone(), reference.clone(), service.clone());
+        async move {
+            let r = send_request(slug, name(), phone(), dev(), service, msg(), source, reference).await;
+            state.set(Some(r.map_err(|e| e.to_string())));
+        }
+    };
+    rsx! {
+        if let Some(Ok(())) = state() {
+            p { class: "ok", role: "status", "Pedido enviado! A loja vai falar com você pelo WhatsApp." }
+        } else {
+            form { class: "card form", onsubmit: submit,
+                h2 { "Pedir orçamento" }
+                div { class: "row",
+                    Field { label: "Seu nome *", required: true, value: name(), on_input: move |v| name.set(v) }
+                    Field { label: "WhatsApp com DDD *", kind: "tel", required: true, value: phone(), on_input: move |v| phone.set(v) }
+                }
+                Field { label: "Aparelho", value: dev(), on_input: move |v| dev.set(v) }
+                Area { label: "O que aconteceu?", value: msg(), on_input: move |v| msg.set(v) }
+                if let Some(Err(e)) = state() { p { class: "error", role: "alert", "{e}" } }
+                button { r#type: "submit", "Enviar pedido" }
+            }
+        }
+    }
+}
+
+#[component]
+fn StoreHeader(s: StoreInfo) -> Element {
+    rsx! {
+        header { class: "store-hero card",
+            if !s.hero.is_empty() { img { class: "hero", src: "{s.hero}", alt: "" } }
+            h1 { "{s.name}" }
+            if !s.tagline.is_empty() { p { "{s.tagline}" } }
+            div { class: "actions",
+                if !s.whatsapp.is_empty() { a { class: "btn", href: "https://wa.me/{wa_phone(&s.whatsapp)}", target: "_blank", rel: "noopener noreferrer", "WhatsApp" } }
+                if !s.maps_url.is_empty() { a { class: "btn secondary", href: "{s.maps_url}", target: "_blank", rel: "noopener noreferrer", "Como chegar" } }
+                if !s.instagram.is_empty() { a { class: "btn secondary", href: "https://instagram.com/{url_encode(s.instagram.trim_start_matches('@'))}", target: "_blank", rel: "noopener noreferrer", "Instagram" } }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Store(slug: String) -> Element {
+    let data = use_resource({
+        let slug = slug.clone();
+        move || store_page(slug.clone())
+    });
+    let mut line = use_signal(String::new);
+    rsx! {
+        main { class: "page public",
+            match &*data.read() {
+                None => rsx! { p { "Carregando…" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Ok(None)) => rsx! { section { class: "card", h1 { "Loja não encontrada" } } },
+                Some(Ok(Some(p))) => {
+                    let mut lines: Vec<String> = p.services.iter().filter_map(|s| s.line_name.clone()).collect();
+                    lines.dedup();
+                    lines.sort();
+                    lines.dedup();
+                    let cur = if line().is_empty() { lines.first().cloned().unwrap_or_default() } else { line() };
+                    rsx! {
+                        StoreHeader { s: p.store.clone() }
+                        if !p.services.is_empty() {
+                            section { class: "card",
+                                h2 { "Serviços" }
+                                nav { class: "chips",
+                                    for l in lines.iter() {
+                                        button { class: if *l == cur { "chip active" } else { "chip" }, onclick: { let l = l.clone(); move |_| line.set(l.clone()) }, "{l}" }
+                                    }
+                                }
+                                ul { class: "tx-list",
+                                    for (i, s) in p.services.iter().filter(|s| s.line_name.as_deref().unwrap_or_default() == cur).enumerate() {
+                                        li { key: "{i}",
+                                            span { strong { "{s.device_name.clone().unwrap_or_default()}" } " · {s.service_name.clone().unwrap_or_default()}"
+                                                if let Some(t) = &s.repair_time { br {} small { class: "muted", "Prazo: {t}" } } }
+                                            span { match (s.price_mode.as_deref(), s.price_from) {
+                                                (Some("consult"), _) | (_, None) => "Sob consulta".to_string(),
+                                                (_, Some(v)) => format!("a partir de {}", brl(v)),
+                                            } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !p.products.is_empty() {
+                            section { class: "card",
+                                h2 { "Produtos" }
+                                div { class: "products",
+                                    for it in p.products.iter() {
+                                        Link { key: "{it.id}", class: "product", to: Route::StoreProduct { slug: slug.clone(), product: it.slug.clone().unwrap_or_default() },
+                                            if let Some(img) = it.images.first().map(|u| safe_url(u)).filter(|u| !u.is_empty()) { img { src: "{img}", alt: "{it.title}", loading: "lazy" } }
+                                            strong { "{it.title}" }
+                                            span { class: "price", "{brl(it.price)}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        RequestForm { slug: slug.clone(), source: "loja", reference: "", device: "", service: "" }
+                        section { class: "card",
+                            if !p.store.about.is_empty() { h2 { "Sobre" } p { "{p.store.about}" } }
+                            if !p.store.address.is_empty() { p { strong { "Endereço: " } "{p.store.address}" } }
+                            if !p.store.hours.is_empty() { p { strong { "Horário: " } "{p.store.hours}" } }
+                            if !p.store.warranty.is_empty() { p { strong { "Garantia: " } "{p.store.warranty}" } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn StoreProduct(slug: String, product: String) -> Element {
+    let data = use_resource({
+        let (slug, product) = (slug.clone(), product.clone());
+        move || product_page(slug.clone(), product.clone())
+    });
+    rsx! {
+        main { class: "page narrow public",
+            match &*data.read() {
+                None => rsx! { p { "Carregando…" } },
+                Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+                Some(Ok(None)) => rsx! { section { class: "card", h1 { "Produto não encontrado" } Link { to: Route::Store { slug: slug.clone() }, "Ver a loja" } } },
+                Some(Ok(Some((s, it)))) => rsx! {
+                    Link { to: Route::Store { slug: slug.clone() }, "← {s.name}" }
+                    section { class: "card",
+                        div { class: "photos",
+                            for u in it.images.iter().map(|u| safe_url(u)).filter(|u| !u.is_empty()) { img { key: "{u}", src: "{u}", alt: "{it.title}" } }
+                        }
+                        h1 { "{it.title}" }
+                        p { class: "price", "{brl(it.price)}" }
+                        if it.status.as_deref() == Some("sold") { p { class: "badge", "Vendido" } }
+                        if let Some(c) = &it.condition { p { "Condição: {c}" } }
+                        if let Some(w) = &it.warranty { p { "Garantia: {w}" } }
+                        if let Some(d) = &it.description { p { "{d}" } }
+                        if !s.whatsapp.is_empty() {
+                            a { class: "btn", target: "_blank", rel: "noopener noreferrer",
+                                href: interest_link(&s.whatsapp, it),
+                                "Quero este" }
+                        }
+                    }
+                    RequestForm { slug: slug.clone(), source: "produto", reference: it.title.clone(), device: it.title.clone(), service: "" }
+                },
+            }
+        }
+    }
+}
+
+fn interest_link(whatsapp: &str, it: &Item) -> String {
+    let text = format!("Olá! Tenho interesse no {} ({})", it.title, brl(it.price));
+    format!("https://wa.me/{}?text={}", wa_phone(whatsapp), url_encode(&text))
+}
+
+// ---------- área logada ----------
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MyStore {
+    pub exists: bool,
+    pub slug: String,
+    pub name: String,
+    pub is_public: bool,
+    pub tagline: String,
+    pub about: String,
+    pub address: String,
+    pub whatsapp: String,
+    pub instagram: String,
+    pub hours: String,
+    pub warranty: String,
+    pub maps_url: String,
+    pub hero: String,
+    pub show_products: bool,
+    pub show_services: bool,
+    pub price_mode: String,
+}
+
+#[server]
+pub async fn my_store() -> Result<MyStore, ServerFnError> {
+    use crate::api::db::Db;
+    let db = Db::new().await?;
+    let tenant = db.tenant().await?;
+    let rows: Vec<serde_json::Value> = db.get("stores", &[("select", "slug,name,is_public,config".into()), ("owner_id", format!("eq.{tenant}"))]).await?;
+    let Some(v) = rows.into_iter().next() else { return Ok(MyStore { show_products: true, show_services: true, is_public: true, price_mode: "from".into(), ..Default::default() }) };
+    let i = store_info(&v);
+    let c = &v["config"];
+    Ok(MyStore {
+        exists: true,
+        slug: i.slug,
+        name: i.name,
+        is_public: v["is_public"].as_bool().unwrap_or(true),
+        tagline: i.tagline,
+        about: i.about,
+        address: i.address,
+        whatsapp: i.whatsapp,
+        instagram: i.instagram,
+        hours: i.hours,
+        warranty: i.warranty,
+        maps_url: i.maps_url,
+        hero: i.hero,
+        show_products: c["storefront"]["products"].as_bool().unwrap_or(true),
+        show_services: c["storefront"]["services"].as_bool().unwrap_or(true),
+        price_mode: c["publicPriceMode"].as_str().unwrap_or("from").into(),
+    })
+}
+
+/// Grava só as chaves que esta tela edita; o resto da configuração da loja é mantido.
+#[server]
+pub async fn save_store(s: MyStore) -> Result<(), ServerFnError> {
+    use crate::api::{db::*, sb::fail};
+    use serde_json::{Value, json};
+    let slug = s.slug.trim().to_lowercase();
+    if !valid_slug(&slug) {
+        return Err(fail("Endereço da loja: 3 a 40 letras minúsculas, números ou hífen."));
+    }
+    let texts = [&s.name, &s.tagline, &s.address, &s.whatsapp, &s.instagram, &s.hours, &s.maps_url, &s.hero];
+    if s.name.trim().is_empty() || texts.iter().any(|t| !text_ok(t, 300)) || !text_ok(&s.about, 3000) || !text_ok(&s.warranty, 2000)
+        || !matches!(s.price_mode.as_str(), "from" | "consult")
+    {
+        return Err(fail("Dados inválidos."));
+    }
+    let db = Db::new().await?;
+    let tenant = db.tenant().await?;
+    let rows: Vec<Value> = db.get("stores", &[("select", "id,config".into()), ("owner_id", format!("eq.{tenant}"))]).await?;
+    let taken: Vec<Value> = db.get("stores", &[("select", "id".into()), ("slug", format!("eq.{slug}")), ("owner_id", format!("neq.{tenant}"))]).await?;
+    if !taken.is_empty() {
+        return Err(fail("Este endereço já está em uso por outra loja."));
+    }
+    let mut config = rows.first().map(|r| r["config"].clone()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let wa: String = s.whatsapp.chars().filter(char::is_ascii_digit).collect();
+    for (k, v) in [
+        ("storeName", json!(s.name.trim())), ("tagline", json!(s.tagline.trim())), ("aboutText", json!(s.about.trim())),
+        ("fullAddress", json!(s.address.trim())), ("whatsapp", json!(wa)), ("instagramHandle", json!(s.instagram.trim())),
+        ("openingHours", json!(s.hours.trim())), ("warrantyText", json!(s.warranty.trim())),
+        ("googleMapsUrl", json!(safe_url(s.maps_url.trim()))), ("heroImageUrl", json!(safe_url(s.hero.trim()))),
+        ("storefront", json!({ "products": s.show_products, "services": s.show_services })),
+        ("publicPriceMode", json!(s.price_mode)), ("ownerUserId", json!(tenant)),
+    ] {
+        config[k] = v;
+    }
+    let body = json!({ "slug": slug, "name": s.name.trim(), "is_public": s.is_public, "config": config });
+    match rows.first().and_then(|r| r["id"].as_str()) {
+        Some(id) => db.patch("stores", id, &body).await,
+        None => {
+            let mut b = body;
+            b["owner_id"] = json!(tenant);
+            db.insert::<Value>("stores", &b).await.map(|_| ())
+        }
+    }
+}
+
+#[server]
+pub async fn list_items() -> Result<Vec<Item>, ServerFnError> {
+    use crate::api::db::Db;
+    let db = Db::new().await?;
+    let mut items: Vec<Item> = db.get("showcase_items", &[("select", "id,slug,title,description,price,images,status,category,condition,warranty".into()), ("order", "created_at.desc".into())]).await?;
+    #[derive(Deserialize)]
+    struct Cost {
+        item_id: String,
+        price_cost: f64,
+    }
+    let costs: Vec<Cost> = db.get("showcase_item_costs", &[("select", "item_id,price_cost".into())]).await.unwrap_or_default();
+    for it in &mut items {
+        it.price_cost = costs.iter().find(|c| c.item_id == it.id).map_or(0.0, |c| c.price_cost);
+    }
+    Ok(items)
+}
+
+#[server]
+pub async fn save_item(it: Item) -> Result<(), ServerFnError> {
+    use crate::api::{db::*, sb::*};
+    use serde_json::json;
+    let imgs: Vec<String> = it.images.iter().map(|u| safe_url(u.trim())).filter(|u| !u.is_empty()).take(10).collect();
+    if it.title.trim().is_empty() || !text_ok(&it.title, 200) || !money_ok(it.price) || !money_ok(it.price_cost)
+        || it.description.as_deref().is_some_and(|d| !text_ok(d, 3000))
+        || !matches!(it.status.as_deref().unwrap_or("active"), "active" | "inactive" | "sold")
+        || imgs.iter().any(|u| u.len() > 1000)
+    {
+        return Err(fail("Dados inválidos."));
+    }
+    let db = Db::new().await?;
+    let body = json!({
+        "title": it.title.trim(), "description": opt(&it.description), "price": it.price, "images": imgs,
+        "status": it.status.clone().unwrap_or_else(|| "active".into()), "category": it.category.clone().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "Geral".into()),
+        "condition": opt(&it.condition), "warranty": opt(&it.warranty),
+    });
+    let id = if it.id.is_empty() {
+        let mut b = body;
+        b["user_id"] = json!(db.tenant().await?);
+        #[derive(Deserialize)]
+        struct Id {
+            id: String,
+        }
+        db.insert::<Id>("showcase_items", &b).await?.id
+    } else {
+        db.patch("showcase_items", &it.id, &body).await?;
+        it.id.clone()
+    };
+    // upsert do custo (só a loja enxerga)
+    send(req(reqwest::Method::POST, "/rest/v1/showcase_item_costs", Some(&db.token))?
+        .header("Prefer", "resolution=merge-duplicates,return=minimal")
+        .json(&json!({ "item_id": id, "price_cost": it.price_cost })))
+    .await?;
+    Ok(())
+}
+
+#[server]
+pub async fn delete_item(id: String) -> Result<(), ServerFnError> {
+    crate::api::db::Db::new().await?.delete("showcase_items", &id).await
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SiteRequest {
+    pub id: String,
+    pub name: String,
+    pub phone: String,
+    pub device: Option<String>,
+    pub service: Option<String>,
+    pub message: Option<String>,
+    pub source: String,
+    pub r#ref: Option<String>,
+    pub status: String,
+    pub os_id: Option<String>,
+    pub created_at: String,
+}
+
+#[server]
+pub async fn list_requests() -> Result<Vec<SiteRequest>, ServerFnError> {
+    crate::api::db::Db::new().await?
+        .get("site_requests", &[("select", "id,name,phone,device,service,message,source,ref,status,os_id,created_at".into()), ("status", "neq.dismissed".into()), ("order", "created_at.desc".into()), ("limit", "200".into())])
+        .await
+}
+
+/// Vira orçamento (cria a OS como "Orçado") ou é dispensado.
+#[server]
+pub async fn handle_request(id: String, action: String) -> Result<Option<String>, ServerFnError> {
+    use crate::api::{db::*, sb::fail};
+    check_id(&id)?;
+    let db = Db::new().await?;
+    match action.as_str() {
+        "dismiss" => db.patch("site_requests", &id, &serde_json::json!({ "status": "dismissed" })).await.map(|_| None),
+        "quote" => {
+            let rows: Vec<SiteRequest> = db.get("site_requests", &[("select", "id,name,phone,device,service,message,source,ref,status,os_id,created_at".into()), ("id", format!("eq.{id}"))]).await?;
+            let r = rows.into_iter().next().ok_or_else(|| fail("Pedido não encontrado."))?;
+            if let Some(os) = r.os_id {
+                return Ok(Some(os));
+            }
+            let defect = [r.service.clone(), r.message.clone()].into_iter().flatten().filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" — ");
+            let os = crate::models::NewOs {
+                client_name: r.name.clone(),
+                client_phone: r.phone.clone(),
+                device_model: r.device.clone().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| "A definir".into()),
+                defect_reported: if defect.is_empty() { "Pedido pelo site".into() } else { defect },
+                as_quote: true,
+                ..Default::default()
+            };
+            let os_id = crate::api::create_service_order(os).await?;
+            db.patch("site_requests", &id, &serde_json::json!({ "status": "quoted", "os_id": os_id })).await?;
+            Ok(Some(os_id))
+        }
+        _ => Err(fail("Ação inválida.")),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Requests,
+    Items,
+    Settings,
+}
+
+#[component]
+pub fn OnlineStore() -> Element {
+    let mut tab = use_signal(|| Tab::Requests);
+    rsx! {
+        main { class: "page narrow",
+            h1 { "Loja online" }
+            nav { class: "chips", role: "tablist",
+                for (t, l) in [(Tab::Requests, "Pedidos do site"), (Tab::Items, "Vitrine"), (Tab::Settings, "Configurar loja")] {
+                    button { role: "tab", aria_selected: tab() == t, class: if tab() == t { "chip active" } else { "chip" }, onclick: move |_| tab.set(t), "{l}" }
+                }
+            }
+            match tab() {
+                Tab::Requests => rsx! { Requests {} },
+                Tab::Items => rsx! { Items {} },
+                Tab::Settings => rsx! { StoreSettings {} },
+            }
+        }
+    }
+}
+
+#[component]
+fn Requests() -> Element {
+    let nav = navigator();
+    let mut list = use_resource(list_requests);
+    let mut error = use_signal(|| None::<String>);
+    let act = move |(id, a): (String, &'static str)| async move {
+        match handle_request(id, a.into()).await {
+            Ok(Some(os)) => { nav.push(Route::OsDetail { id: os }); }
+            Ok(None) => list.restart(),
+            Err(e) => error.set(Some(e.to_string())),
+        }
+    };
+    rsx! {
+        ErrorMsg { error: error() }
+        match &*list.read() {
+            None => rsx! { p { "Carregando…" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum pedido pelo site ainda." } },
+            Some(Ok(items)) => rsx! {
+                ul { class: "os-list single",
+                    for r in items.iter() {
+                        li { key: "{r.id}", class: "card",
+                            div { class: "os-head", strong { "{r.name}" } span { class: "muted", "{short_dt(&r.created_at)}" } }
+                            p { "{r.device.clone().unwrap_or_default()} {r.service.clone().unwrap_or_default()}" }
+                            if let Some(m) = &r.message { p { class: "muted", "{m}" } }
+                            div { class: "actions",
+                                a { class: "btn", href: "https://wa.me/{wa_phone(&r.phone)}", target: "_blank", rel: "noopener noreferrer", "WhatsApp" }
+                                if let Some(os) = &r.os_id { Link { class: "btn secondary", to: Route::OsDetail { id: os.clone() }, "Ver orçamento" } }
+                                else {
+                                    button { onclick: { let id = r.id.clone(); move |_| act((id.clone(), "quote")) }, "Criar orçamento" }
+                                    button { class: "link", onclick: { let id = r.id.clone(); move |_| act((id.clone(), "dismiss")) }, "Dispensar" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+#[component]
+fn Items() -> Element {
+    let mut list = use_resource(list_items);
+    let mut edit = use_signal(|| None::<Item>);
+    let mut error = use_signal(|| None::<String>);
+    let save = move |e: FormEvent| async move {
+        e.prevent_default();
+        let Some(it) = edit() else { return };
+        match save_item(it).await {
+            Ok(()) => { edit.set(None); list.restart(); }
+            Err(e) => error.set(Some(e.to_string())),
+        }
+    };
+    let remove = move |id: String| async move {
+        match delete_item(id).await {
+            Ok(()) => list.restart(),
+            Err(e) => error.set(Some(e.to_string())),
+        }
+    };
+    rsx! {
+        button { onclick: move |_| edit.set(Some(Item { status: Some("active".into()), ..Default::default() })), "+ Produto" }
+        if let Some(it) = edit() {
+            form { class: "card form", onsubmit: save,
+                Field { label: "Título *", required: true, value: it.title.clone(), on_input: move |v| edit.write().as_mut().unwrap().title = v }
+                div { class: "row",
+                    Money { label: "Preço", value: it.price, on_input: move |v| edit.write().as_mut().unwrap().price = v }
+                    Money { label: "Custo (só você vê)", value: it.price_cost, on_input: move |v| edit.write().as_mut().unwrap().price_cost = v }
+                    label { "Situação"
+                        select { value: it.status.clone().unwrap_or_default(), onchange: move |e| edit.write().as_mut().unwrap().status = Some(e.value()),
+                            option { value: "active", "À venda" } option { value: "inactive", "Pausado" } option { value: "sold", "Vendido" } }
+                    }
+                }
+                div { class: "row",
+                    Field { label: "Categoria", value: s(&it.category), on_input: move |v| edit.write().as_mut().unwrap().category = Some(v) }
+                    Field { label: "Condição", value: s(&it.condition), on_input: move |v| edit.write().as_mut().unwrap().condition = Some(v) }
+                    Field { label: "Garantia", value: s(&it.warranty), on_input: move |v| edit.write().as_mut().unwrap().warranty = Some(v) }
+                }
+                Area { label: "Descrição", value: s(&it.description), on_input: move |v| edit.write().as_mut().unwrap().description = Some(v) }
+                Area { label: "Fotos (um link https por linha)", value: it.images.join("\n"),
+                    on_input: move |v: String| edit.write().as_mut().unwrap().images = v.lines().map(str::to_string).collect() }
+                ErrorMsg { error: error() }
+                div { class: "actions",
+                    button { r#type: "submit", "Salvar" }
+                    button { r#type: "button", class: "secondary", onclick: move |_| edit.set(None), "Cancelar" }
+                }
+            }
+        }
+        match &*list.read() {
+            None => rsx! { p { "Carregando…" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Ok(items)) => rsx! {
+                ul { class: "tx-list",
+                    for it in items.iter() {
+                        li { key: "{it.id}",
+                            span { strong { "{it.title}" } " · {brl(it.price)}"
+                                if it.price_cost > 0.0 { small { class: "muted", " (lucro {brl(it.price - it.price_cost)})" } }
+                                if it.status.as_deref() != Some("active") { " " span { class: "badge", "{it.status.clone().unwrap_or_default()}" } } }
+                            button { class: "link", onclick: { let it = it.clone(); move |_| edit.set(Some(it.clone())) }, "Editar" }
+                            button { class: "link", onclick: { let id = it.id.clone(); move |_| remove(id.clone()) }, "Excluir" }
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+#[component]
+fn StoreSettings() -> Element {
+    let data = use_resource(my_store);
+    rsx! {
+        match &*data.read() {
+            None => rsx! { p { "Carregando…" } },
+            Some(Err(e)) => rsx! { p { class: "error", "{e}" } },
+            Some(Ok(st)) => rsx! { StoreSettingsForm { initial: st.clone() } },
+        }
+    }
+}
+
+#[component]
+fn StoreSettingsForm(initial: MyStore) -> Element {
+    let mut st = use_signal(|| initial.clone());
+    let mut msg = use_signal(|| None::<Result<(), String>>);
+    let base = use_resource(crate::api::public_url);
+    let save = move |e: FormEvent| async move {
+        e.prevent_default();
+        msg.set(Some(save_store(st()).await.map_err(|e| e.to_string())));
+    };
+    macro_rules! t {
+        ($label:expr, $field:ident) => {
+            rsx! { Field { label: $label, value: st.read().$field.clone(), on_input: move |v| st.write().$field = v } }
+        };
+    }
+    let link = match &*base.read() { Some(Ok(b)) if !b.is_empty() => format!("{b}/store/{}", st.read().slug), _ => String::new() };
+    rsx! {
+        form { class: "card form", onsubmit: save,
+            div { class: "row", {t!("Nome da loja *", name)} {t!("Endereço no site (ex.: minha-loja) *", slug)} }
+            if initial.exists && !link.is_empty() { p { class: "muted", "Sua loja: " a { href: "{link}", target: "_blank", rel: "noopener", "{link}" } } }
+            {t!("Frase de destaque", tagline)}
+            Area { label: "Sobre a loja", value: st.read().about.clone(), on_input: move |v| st.write().about = v }
+            div { class: "row", {t!("WhatsApp", whatsapp)} {t!("Instagram (@)", instagram)} {t!("Horário", hours)} }
+            {t!("Endereço completo", address)}
+            div { class: "row", {t!("Link do Google Maps", maps_url)} {t!("Imagem de capa (link https)", hero)} }
+            Area { label: "Texto de garantia", value: st.read().warranty.clone(), on_input: move |v| st.write().warranty = v }
+            fieldset { legend { "O que mostrar" }
+                label { class: "check", input { r#type: "checkbox", checked: st.read().is_public, onchange: move |e| st.write().is_public = e.checked() } "Loja publicada" }
+                label { class: "check", input { r#type: "checkbox", checked: st.read().show_products, onchange: move |e| st.write().show_products = e.checked() } "Produtos da vitrine" }
+                label { class: "check", input { r#type: "checkbox", checked: st.read().show_services, onchange: move |e| st.write().show_services = e.checked() } "Serviços e preços" }
+                label { "Preço dos serviços"
+                    select { value: st.read().price_mode.clone(), onchange: move |e| st.write().price_mode = e.value(),
+                        option { value: "from", "A partir de" } option { value: "consult", "Sob consulta" } }
+                }
+            }
+            match msg() {
+                Some(Ok(())) => rsx! { p { class: "ok", role: "status", "Salvo." } },
+                Some(Err(m)) => rsx! { p { class: "error", role: "alert", "{m}" } },
+                None => rsx! {},
+            }
+            button { r#type: "submit", "Salvar" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validacoes() {
+        assert!(valid_slug("minha-loja") && !valid_slug("Minha Loja") && !valid_slug("ab"));
+        assert_eq!(safe_url("javascript:alert(1)"), "");
+        assert_eq!(safe_url("https://x.com/a.jpg"), "https://x.com/a.jpg");
+    }
+}
