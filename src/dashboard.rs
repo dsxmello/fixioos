@@ -74,6 +74,7 @@ pub fn Dashboard() -> Element {
     let data = use_resource(|| dashboard(today_iso(), tz_offset()));
     rsx! {
         main { class: "page",
+            crate::onboarding::Onboarding {}
             header { class: "page-head",
                 h1 { "Painel" }
                 div { class: "actions",

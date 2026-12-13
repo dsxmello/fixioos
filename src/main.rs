@@ -12,6 +12,7 @@ mod inventory;
 mod ui;
 mod models;
 mod notices;
+mod onboarding;
 mod os;
 #[cfg_attr(not(feature = "server"), allow(dead_code))] // parte das regras só roda no servidor
 mod pay;
@@ -31,6 +32,7 @@ use flow::{Board, Parts, Quotes};
 use inventory::{Inventory, Services};
 use pdv::Pdv;
 use notices::{Agenda, Notices};
+use onboarding::Films;
 use public::Tracking;
 use photos::QuickUpload;
 use contracts::{ContractClientForm, ContractEdit, ContractNew, ContractPublic, ContractView, Contracts};
@@ -61,6 +63,7 @@ pub enum Route {
     #[route("/store/:slug/p/:product")]
     StoreProduct { slug: String, product: String },
     #[redirect("/l/:slug", |slug: String| Route::Store { slug })]
+    #[redirect("/store/:slug/s/:model", |slug: String, model: String| { let _ = model; Route::Store { slug } })]
     #[route("/contrato/:token")]
     ContractPublic { token: String },
     #[route("/formulario/:token")]
@@ -112,6 +115,8 @@ pub enum Route {
     Admin {},
     #[route("/assistente")]
     Assistant {},
+    #[route("/peliculas")]
+    Films {},
     #[route("/contracts/new")]
     ContractNew {},
     #[route("/contracts/:id")]
@@ -237,6 +242,7 @@ fn Authed() -> Element {
                     Link { to: Route::SettingsPage {}, "Configurações" }
                     Link { to: Route::Clients {}, "Clientes" }
                     Link { to: Route::Inventory {}, "Estoque" }
+                    Link { to: Route::Films {}, "Películas" }
                 }
                 button { class: "link", onclick: logout, "Sair" }
             }

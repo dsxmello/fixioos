@@ -39,7 +39,10 @@ Desktop apontando para um servidor publicado: `FIXIOOS_SERVER_URL=https://seu-se
 - [x] Clientes, fornecedores, estoque e serviços
 - [x] Avisos, agenda
 - [x] Configurações: dados da loja, cashback, taxas da maquininha, equipe e troca de loja
-- [ ] Contratos (cadastro, formulário e assinatura pelo cliente)
-- [ ] Loja online / vitrine pública, compatibilidade de peças
-- [ ] Painel admin (lojas cadastradas e erros)
-- [ ] Upload de fotos da OS, notificações push, IA, cron de avisos, onboarding
+- [x] Contratos: cadastro, documento, assinatura desenhada, pagamento/nota/entrega, formulário e assinatura do cliente pelo link
+- [x] Loja online: página pública, produtos, serviços, pedido de orçamento, vitrine e pedidos do site
+- [x] Fotos da OS (no app e pelo celular via link)
+- [x] Notificações push e rotina de avisos (a cada 30 min, no próprio servidor)
+- [x] IA (Gemini): OS por texto/fala, assistente, análise de estoque, textos da OS
+- [x] Primeiro acesso (configurar a loja), películas compatíveis, painel admin
+- Sem cobrança: o sistema é gratuito. Aplique a migration `0023_free_access` no banco para nenhuma loja ser bloqueada.
