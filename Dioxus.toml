@@ -1,0 +1,9 @@
+[application]
+name = "fixioos"
+
+[web.app]
+title = "fixioOS"
+
+[bundle]
+identifier = "org.fixioos.app"
+publisher = "fixioOS"

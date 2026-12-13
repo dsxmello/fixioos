@@ -94,6 +94,7 @@ fn main() {
 #[component]
 fn App() -> Element {
     rsx! {
+        document::Title { "fixioOS" }
         document::Stylesheet { href: CSS }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
         Router::<Route> {}
