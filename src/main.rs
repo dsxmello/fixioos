@@ -54,6 +54,8 @@ const FONT_ICONS: Asset = asset!("/assets/fonts/symbols.woff2");
 #[derive(Routable, Clone, PartialEq)]
 pub enum Route {
     #[route("/")]
+    Home {},
+    #[route("/login")]
     Login {},
     // Mesmo caminho do app TS: links já enviados aos clientes continuam valendo
     #[route("/tracking/:token")]
@@ -69,7 +71,6 @@ pub enum Route {
     #[route("/store/:slug/p/:product")]
     StoreProduct { slug: String, product: String },
     #[redirect("/dashboard", || Route::Dashboard {})]
-    #[redirect("/login", || Route::Login {})]
     #[redirect("/os/new", || Route::OsNew {})]
     #[redirect("/definir-palavra-passe", || Route::ResetPassword {})]
     #[redirect("/compatibility", || Route::Films {})]
@@ -214,25 +215,92 @@ fn Login() -> Element {
         }
     };
 
+    let mut show = use_signal(|| false);
     rsx! {
         main { class: "login",
-            form { class: "card", onsubmit: submit,
-                h1 { "fixioOS" }
-                label { "E-mail"
-                    input { r#type: "email", autocomplete: "username", required: true,
-                        value: email, oninput: move |e| email.set(e.value()) }
+            div { class: "login-card",
+                div { class: "login-head",
+                    span { class: "icon brand", aria_hidden: "true", "build_circle" }
+                    h1 { "FixioOS" }
+                    p { class: "muted", "Acesse o painel da sua assistência técnica" }
                 }
-                label { "Senha"
-                    input { r#type: "password", autocomplete: "current-password", required: true,
-                        value: password, oninput: move |e| password.set(e.value()) }
+                form { class: "form", onsubmit: submit,
+                    if let Some(msg) = error() { p { class: "alert err", role: "alert", "{msg}" } }
+                    if let Some(msg) = info() { p { class: "alert ok", role: "status", "{msg}" } }
+                    label { class: "caps", "E-mail"
+                        input { r#type: "email", autocomplete: "username", required: true, placeholder: "seu@email.com", autofocus: true,
+                            value: email, oninput: move |e| email.set(e.value()) }
+                    }
+                    div { class: "pw",
+                        label { class: "caps", "Senha"
+                            input { r#type: if show() { "text" } else { "password" }, autocomplete: "current-password", required: true, placeholder: "••••••••",
+                                value: password, oninput: move |e| password.set(e.value()) }
+                        }
+                        button { r#type: "button", class: "icon-btn eye", aria_label: if show() { "Ocultar senha" } else { "Exibir senha" }, onclick: move |_| show.toggle(),
+                            span { class: "icon", if show() { "visibility_off" } else { "visibility" } } }
+                    }
+                    div { class: "right", button { r#type: "button", class: "text-link", onclick: forgot, "Esqueceu a senha?" } }
+                    button { r#type: "submit", class: "primary-lg", disabled: busy(), if busy() { "Entrando…" } else { "Entrar" } }
                 }
-                if let Some(msg) = error() {
-                    p { class: "error", role: "alert", "{msg}" }
+                div { class: "or", span { "ou" } }
+                button { r#type: "button", class: "google", onclick: google,
+                    svg { view_box: "0 0 24 24", width: "20", height: "20", "aria-hidden": "true",
+                        path { fill: "#4285F4", d: "M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.08-1.92 3.27-4.74 3.27-8.09z" }
+                        path { fill: "#34A853", d: "M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z" }
+                        path { fill: "#FBBC05", d: "M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9l3.66-2.84z" }
+                        path { fill: "#EA4335", d: "M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A11 11 0 0 0 2.18 7.05l3.66 2.84c.87-2.6 3.3-4.51 6.16-4.51z" }
+                    }
+                    "Entrar com Google"
                 }
-                button { r#type: "submit", disabled: busy(), if busy() { "Entrando…" } else { "Entrar" } }
-                button { r#type: "button", class: "secondary", onclick: google, "Entrar com Google" }
-                button { r#type: "button", class: "link", onclick: forgot, "Esqueci minha senha" }
-                if let Some(msg) = info() { p { class: "ok", role: "status", "{msg}" } }
+                p { class: "muted center small", Link { to: Route::Home {}, "Conheça o FixioOS" } }
+            }
+        }
+    }
+}
+
+const FEATURES: [(&str, &str, &str); 4] = [
+    ("build", "Ordens de Serviço", "Cadastro rápido, aprovação do cliente pelo link público, fotos e laudo técnico."),
+    ("storefront", "Página da sua loja", "Uma vitrine online pública em /store/sua-loja com serviços, FAQ, depoimentos e WhatsApp."),
+    ("history_edu", "Contratos com assinatura digital", "Contratos de intermediação gerados pelo sistema e assinados pelo celular do cliente."),
+    ("account_balance_wallet", "Financeiro e PDV", "Frente de caixa, fluxo financeiro, cashback e programa de indicação integrados."),
+];
+
+/// Página inicial: apresentação para visitantes; quem já entrou vai direto ao painel.
+#[component]
+fn Home() -> Element {
+    let nav = navigator();
+    let active = use_resource(api::session_active);
+    if matches!(active(), Some(Ok(true))) {
+        nav.replace(Route::Dashboard {});
+    }
+    rsx! {
+        div { class: "home",
+            header { class: "home-bar",
+                div { class: "brand-row", span { class: "icon brand sm", aria_hidden: "true", "build_circle" } strong { "FixioOS" } }
+                Link { class: "btn", to: Route::Login {}, "Entrar" }
+            }
+            main {
+                section { class: "hero",
+                    span { class: "chip-pill", span { class: "pulse" } "Gestão em tempo real para assistências técnicas" }
+                    h1 { "O sistema completo da sua " span { class: "accent", "assistência técnica" } }
+                    p { class: "muted", "Ordens de serviço, contratos com assinatura digital, financeiro, vitrine online e uma página pública só da sua loja — tudo em um só lugar." }
+                    div { class: "actions center",
+                        Link { class: "btn big-btn", to: Route::Login {}, "Começar agora" }
+                        a { class: "btn ghost big-btn", href: "#recursos", "Ver recursos" }
+                    }
+                }
+                section { id: "recursos", class: "features",
+                    for (icon, title, text) in FEATURES {
+                        div { key: "{title}", class: "card feature",
+                            span { class: "icon tile", aria_hidden: "true", "{icon}" }
+                            div { h3 { "{title}" } p { class: "muted", "{text}" } }
+                        }
+                    }
+                }
+            }
+            footer { class: "home-foot",
+                span { "© FixioOS · código aberto" }
+                Link { to: Route::Login {}, "Entrar" }
             }
         }
     }
