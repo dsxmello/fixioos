@@ -960,6 +960,21 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
                 for (i, tm) in st.read().testimonials.clone().into_iter().enumerate() {
                     div { key: "{i}", class: "testimonial-row",
                         div { class: "row",
+                            label { class: "review-photo", title: if tm.photo_url.is_some() { "Trocar foto do cliente" } else { "Enviar foto do cliente" },
+                                if let Some(u) = &tm.photo_url { img { src: "{u}", alt: "" } } else { span { class: "icon", aria_hidden: "true", "add_a_photo" } }
+                                input { id: "review-photo-{i}", r#type: "file", accept: "image/*", class: "visually-hidden", aria_label: "Foto do cliente",
+                                    onchange: move |_| async move {
+                                        let ev = document::eval(crate::photos::SHRINK_JS);
+                                        let _ = ev.send(format!("review-photo-{i}"));
+                                        let _ = ev.send(1);
+                                        let imgs: Vec<String> = ev.await.ok().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+                                        let Some(img) = imgs.into_iter().next() else { return };
+                                        match crate::photos::upload_store_image(img).await {
+                                            Ok(url) => { if let Some(t) = st.write().testimonials.get_mut(i) { t.photo_url = Some(url); } }
+                                            Err(e) => msg.set(Some(Err(crate::ui::clean_err(&e)))),
+                                        }
+                                    } }
+                            }
                             input { aria_label: "Nome do cliente", placeholder: "Nome do cliente", value: "{tm.name}", oninput: move |e| st.write().testimonials[i].name = e.value() }
                             select { aria_label: "Estrelas", value: "{tm.stars}", onchange: move |e| st.write().testimonials[i].stars = e.value().parse().unwrap_or(5),
                                 for n in (1u8..=5).rev() { option { value: "{n}", selected: tm.stars == n, "{n} ★" } }

@@ -34,9 +34,14 @@ pub fn decode_data_url(s: &str) -> Option<Vec<u8>> {
 
 #[cfg(feature = "server")]
 async fn store(folder_owner: &str, token: Option<&str>, bytes: Vec<u8>) -> Result<String, ServerFnError> {
+    store_in(folder_owner, "OS", token, bytes).await
+}
+
+#[cfg(feature = "server")]
+async fn store_in(folder_owner: &str, sub: &str, token: Option<&str>, bytes: Vec<u8>) -> Result<String, ServerFnError> {
     use crate::api::sb::*;
     let (mime, ext) = image_kind(&bytes).ok_or_else(|| fail("Envie uma foto (JPG, PNG ou WebP)."))?;
-    let path = format!("{folder_owner}/OS/{}.{ext}", uuid::Uuid::new_v4().simple());
+    let path = format!("{folder_owner}/{sub}/{}.{ext}", uuid::Uuid::new_v4().simple());
     send(req(reqwest::Method::POST, &format!("/storage/v1/object/PFP/{path}"), token)?
         .header("Content-Type", mime)
         .header("Cache-Control", "3600")
@@ -67,6 +72,16 @@ pub async fn add_os_photo(id: String, image: String) -> Result<(), ServerFnError
     db.patch("service_orders", &id, &serde_json::json!({ "photos": photos })).await
 }
 
+/// Imagem da loja online (ex.: foto do cliente num depoimento). Devolve a URL pública.
+#[server]
+pub async fn upload_store_image(image: String) -> Result<String, ServerFnError> {
+    use crate::api::{db::Db, sb::fail, session::jwt_sub};
+    let bytes = decode_data_url(&image).ok_or_else(|| fail("Foto muito grande ou inválida."))?;
+    let db = Db::new().await?;
+    let uid = jwt_sub(&db.token).ok_or_else(|| fail("Sessão expirada, entre novamente."))?;
+    store_in(&uid, "STORE", Some(&db.token), bytes).await
+}
+
 /// Link público (celular do técnico ou do cliente): pasta "public" + RPC que limita a 3 fotos.
 #[server]
 pub async fn add_os_photo_by_token(token: String, image: String) -> Result<(), ServerFnError> {
@@ -85,8 +100,8 @@ pub async fn add_os_photo_by_token(token: String, image: String) -> Result<(), S
 }
 
 /// Lê as fotos escolhidas no input e reduz cada uma; devolve data URLs.
-const SHRINK_JS: &str = r#"
-const input = document.getElementById('os-photo-input');
+pub const SHRINK_JS: &str = r#"
+const input = document.getElementById(await dioxus.recv());
 const files = Array.from(input.files || []).slice(0, await dioxus.recv());
 const out = [];
 for (const f of files) {
@@ -115,6 +130,7 @@ pub fn PhotoUpload(id: String, token: Option<String>, count: usize, on_done: Eve
             busy.set(true);
             error.set(None);
             let ev = document::eval(SHRINK_JS);
+            let _ = ev.send("os-photo-input");
             let _ = ev.send(left);
             let images: Vec<String> = match ev.await.ok().map(serde_json::from_value) {
                 Some(Ok(v)) => v,

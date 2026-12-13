@@ -800,3 +800,4 @@ html.dark .flag-warn { color: #fbbf24; } html.dark .flag-ok2 { color: #34d399; }
 .column.collapsed .vertical { writing-mode: vertical-rl; font-weight: 800; letter-spacing: .04em; }
 .dot-err { background: var(--err); }
 .quote-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; } .quote-actions .round { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+.review-photo { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; border: 1px solid var(--line); background: var(--card); cursor: pointer; } .review-photo img { width: 100%; height: 100%; object-fit: cover; }
