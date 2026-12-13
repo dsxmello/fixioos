@@ -200,6 +200,8 @@ pub fn Pdv() -> Element {
     let mut info = use_resource(pdv_info);
     let mut cart = use_signal(Vec::<CartLine>::new);
     let mut search = use_signal(String::new);
+    let mut category = use_signal(String::new);
+    let mut show_adhoc = use_signal(|| false);
     let mut client = use_signal(|| None::<Contact>);
     let mut client_search = use_signal(String::new);
     let mut use_cashback = use_signal(|| false);
@@ -248,34 +250,99 @@ pub fn Pdv() -> Element {
     rsx! {
         main { class: "page pdv",
             section {
-                header { class: "page-head", h1 { "PDV" } }
-                input { r#type: "search", class: "search", placeholder: "Buscar produto ou código de barras", aria_label: "Buscar produto",
-                    value: search, oninput: move |e| search.set(e.value()),
-                    onkeydown: move |e| {
-                        // Leitor de código de barras: Enter com o código exato adiciona direto
-                        if e.key() == Key::Enter {
-                            if let Some(Ok(list)) = &*products.read() {
-                                if let Some(p) = list.iter().find(|p| p.barcode.as_deref() == Some(search().trim())) {
-                                    add(p);
-                                    search.set(String::new());
+                header { class: "page-head",
+                    div { h1 { "Frente de Caixa" } p { class: "muted sub", "Realize vendas e escaneie produtos em tempo real." } }
+                }
+                if let Some(Ok(list)) = &*products.read() {
+                    {
+                        let mut cats: Vec<String> = list.iter().filter_map(|p| p.category.clone()).filter(|c| !c.trim().is_empty()).collect();
+                        cats.sort();
+                        cats.dedup();
+                        rsx! {
+                            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Categorias",
+                                button { role: "tab", aria_selected: category().is_empty(), class: if category().is_empty() { "chip active" } else { "chip" }, onclick: move |_| category.set(String::new()), "Todos" }
+                                for c in cats {
+                                    button { key: "{c}", role: "tab", aria_selected: category() == c, class: if category() == c { "chip active" } else { "chip" },
+                                        onclick: { let c = c.clone(); move |_| category.set(c.clone()) }, "{c}" }
                                 }
                             }
                         }
-                    } }
-                match &*products.read() {
-                    None => rsx! { p { "Carregando…" } },
-                    Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
-                    Some(Ok(list)) => rsx! {
-                        ul { class: "os-list",
-                            for p in list.iter().filter(|p| p.for_sale_pdv != Some(false) && p.destination.as_deref() != Some("test"))
-                                .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.barcode.as_deref() == Some(q.as_str())).take(60) {
-                                li { key: "{p.id}",
-                                    button { class: "card os plain", onclick: { let p = p.clone(); move |_| add(&p) },
-                                        div { class: "os-head",
-                                            strong { "{p.name}" }
-                                            span { class: if p.low() { "badge warn" } else { "badge" }, "{p.stock_quantity.unwrap_or(0)} un" }
+                    }
+                }
+                div { class: "search-row",
+                    div { class: "searchbar",
+                        span { class: "icon", aria_hidden: "true", "search" }
+                        input { r#type: "search", placeholder: "Buscar produto...", aria_label: "Buscar produto ou código de barras",
+                            value: search, oninput: move |e| search.set(e.value()),
+                            onkeydown: move |e| {
+                                // Leitor de código de barras: Enter com o código exato adiciona direto
+                                if e.key() == Key::Enter {
+                                    if let Some(Ok(list)) = &*products.read() {
+                                        if let Some(p) = list.iter().find(|p| p.barcode.as_deref() == Some(search().trim())) {
+                                            add(p);
+                                            search.set(String::new());
                                         }
-                                        p { class: "price", "{brl(p.price_sell.unwrap_or(0.0))}" }
+                                    }
+                                }
+                            } }
+                    }
+                    button { class: "pill-btn outline", aria_label: "Item avulso", aria_expanded: "{show_adhoc()}", onclick: move |_| show_adhoc.toggle(),
+                        span { class: "icon", aria_hidden: "true", "add" } span { class: "hide-sm", "Item Avulso" } }
+                }
+                if show_adhoc() {
+                    div { class: "card row adhoc",
+                        Field { label: "Descrição", value: adhoc().0, on_input: move |v| adhoc.write().0 = v }
+                        Money { label: "Preço", value: adhoc().1, on_input: move |v| adhoc.write().1 = v }
+                        button { r#type: "button", onclick: move |_| {
+                            let (name, price) = adhoc();
+                            if !name.trim().is_empty() && price > 0.0 {
+                                cart.write().push(CartLine { product_id: None, name, price, quantity: 1 });
+                                adhoc.set((String::new(), 0.0));
+                                show_adhoc.set(false);
+                            }
+                        }, "Adicionar" }
+                    }
+                }
+                match &*products.read() {
+                    None => rsx! { div { class: "os-grid", for i in 0..8 { div { key: "{i}", class: "card skeleton os-tile" } } } },
+                    Some(Err(err)) => rsx! { p { class: "error", "{crate::ui::clean_err(err)}" } },
+                    Some(Ok(list)) => {
+                        let shown: Vec<Product> = list.iter().filter(|p| p.for_sale_pdv != Some(false) && p.destination.as_deref() != Some("test"))
+                            .filter(|p| category().is_empty() || p.category.as_deref() == Some(category().as_str()))
+                            .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.barcode.as_deref() == Some(q.as_str())).take(60).cloned().collect();
+                        rsx! {
+                            if shown.is_empty() {
+                                div { class: "empty-state card", span { class: "icon", aria_hidden: "true", "sentiment_dissatisfied" } p { "Nenhum produto encontrado. Cadastre no Estoque ou use Item Avulso." } }
+                            }
+                            ul { class: "os-grid pdv-grid",
+                                for p in shown {
+                                    {
+                                        let idx = cart.read().iter().position(|l| l.product_id.as_deref() == Some(p.id.as_str()));
+                                        let qty = idx.map(|i| cart.read()[i].quantity).unwrap_or(0);
+                                        rsx! {
+                                            li { key: "{p.id}", class: "pdv-cell",
+                                                button { class: "card os-tile", aria_label: "Adicionar {p.name}", onclick: { let p = p.clone(); move |_| add(&p) },
+                                                    span { class: "icon os-icon", aria_hidden: "true", "inventory_2" }
+                                                    strong { class: "clamp2", "{p.name}" }
+                                                    span { class: "os-client", "{p.category.clone().unwrap_or_else(|| \"Geral\".into())}" }
+                                                    span { class: "os-price", "{brl(p.price_sell.unwrap_or(0.0))}" }
+                                                    if p.low() { span { class: "status-pill st-warn", "{p.stock_quantity.unwrap_or(0)} un" } }
+                                                }
+                                                if let Some(i) = idx {
+                                                    div { class: "in-cart",
+                                                        span { "No Carrinho" }
+                                                        div { class: "qty",
+                                                            button { r#type: "button", aria_label: "Diminuir quantidade no carrinho",
+                                                                onclick: move |_| { let mut w = cart.write(); if w[i].quantity > 1 { w[i].quantity -= 1 } else { w.remove(i); } },
+                                                                span { class: "icon", "remove" } }
+                                                            strong { "{qty}" }
+                                                            button { r#type: "button", aria_label: "Aumentar quantidade no carrinho", onclick: move |_| cart.write()[i].quantity += 1,
+                                                                span { class: "icon", "add" } }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -283,8 +350,14 @@ pub fn Pdv() -> Element {
                     },
                 }
             }
-            aside { class: "card cart",
-                h2 { "Carrinho" }
+            if !cart.read().is_empty() {
+                a { class: "fab cart-fab", href: "#carrinho", aria_label: "Abrir carrinho",
+                    span { class: "icon", aria_hidden: "true", "shopping_cart" }
+                    span { "{cart.read().iter().map(|c| c.quantity).sum::<i64>()} · {brl(total())}" }
+                }
+            }
+            aside { id: "carrinho", class: "card cart",
+                h2 { "Carrinho de compras" }
                 if let Some(msg) = done() { p { class: "ok", role: "status", "{msg}" } }
                 if cart.read().is_empty() { p { class: "muted", "Toque em um produto para adicionar." } }
                 for (i, c) in cart().into_iter().enumerate() {
@@ -297,20 +370,6 @@ pub fn Pdv() -> Element {
                             button { r#type: "button", class: "secondary", aria_label: "Mais", onclick: move |_| cart.write()[i].quantity += 1, "+" }
                         }
                         span { "{brl(c.price * c.quantity as f64)}" }
-                    }
-                }
-                details {
-                    summary { "Item avulso" }
-                    div { class: "row",
-                        Field { label: "Descrição", value: adhoc().0, on_input: move |v| adhoc.write().0 = v }
-                        Money { label: "Preço", value: adhoc().1, on_input: move |v| adhoc.write().1 = v }
-                        button { r#type: "button", onclick: move |_| {
-                            let (name, price) = adhoc();
-                            if !name.trim().is_empty() && price > 0.0 {
-                                cart.write().push(CartLine { product_id: None, name, price, quantity: 1 });
-                                adhoc.set((String::new(), 0.0));
-                            }
-                        }, "Adicionar" }
                     }
                 }
                 h3 { "Cliente (cashback)" }

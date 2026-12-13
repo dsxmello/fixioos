@@ -406,3 +406,19 @@ h2.sec { display: flex; align-items: center; gap: 8px; color: var(--accent); fon
   .mobile-actions .pill-btn { flex: 1; justify-content: center; height: 48px; }
   .os-page { padding-bottom: 80px; }
 }
+/* --- PDV (igual ao TypeScript) --- */
+.search-row { display: flex; gap: 8px; align-items: stretch; margin-bottom: 16px; }
+.search-row .searchbar { flex: 1; margin: 0; }
+.search-row .pill-btn { height: auto; min-height: 48px; }
+.adhoc { margin-bottom: 16px; }
+.pdv-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.pdv-cell { position: relative; }
+.pdv-cell .os-tile { width: 100%; height: 190px; font: inherit; font-weight: 400; }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .78rem; line-height: 1.2; }
+.in-cart { position: absolute; inset: 0; border-radius: 16px; background: color-mix(in srgb, var(--accent) 92%, transparent); color: var(--on-accent); display: grid; place-content: center; justify-items: center; gap: 8px; }
+.in-cart > span { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.in-cart .qty { display: flex; align-items: center; gap: 14px; }
+.in-cart .qty strong { font-size: 1.5rem; min-width: 24px; text-align: center; }
+.in-cart button { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; background: rgb(255 255 255 / .22); color: inherit; display: grid; place-items: center; }
+.cart-fab { text-decoration: none; }
+@media (max-width: 640px) { .hide-sm { display: none; } .pdv-cell .os-tile { height: 160px; } }
