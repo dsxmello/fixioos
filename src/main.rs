@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod billing;
 mod cash;
 mod contacts;
 mod contracts;
@@ -32,6 +33,7 @@ use public::Tracking;
 use photos::QuickUpload;
 use contracts::{ContractClientForm, ContractEdit, ContractNew, ContractPublic, ContractView, Contracts};
 use auth::{AuthCallback, ResetPassword};
+use billing::BillingPage;
 use settings::SettingsPage;
 use storefront::{OnlineStore, Store, StoreProduct};
 use os::{OsDetail, OsEdit, OsList, OsNew};
@@ -103,6 +105,8 @@ pub enum Route {
     Contracts {},
     #[route("/loja-online")]
     OnlineStore {},
+    #[route("/assinatura")]
+    BillingPage {},
     #[route("/contracts/new")]
     ContractNew {},
     #[route("/contracts/:id")]
@@ -117,6 +121,12 @@ fn main() {
     if let Some(url) = option_env!("FIXIOOS_SERVER_URL") {
         dioxus::fullstack::set_server_url(url);
     }
+    #[cfg(feature = "server")]
+    dioxus::serve(|| async move {
+        use dioxus::server::axum::routing::post;
+        Ok::<_, anyhow::Error>(dioxus::server::router(App).route("/api/mpWebhook", post(billing::webhook)))
+    });
+    #[cfg(not(feature = "server"))]
     dioxus::launch(App);
 }
 
@@ -219,9 +229,11 @@ fn Authed() -> Element {
                     Link { to: Route::SettingsPage {}, "Configurações" }
                     Link { to: Route::Clients {}, "Clientes" }
                     Link { to: Route::Inventory {}, "Estoque" }
+                    Link { to: Route::BillingPage {}, "Assinatura" }
                 }
                 button { class: "link", onclick: logout, "Sair" }
             }
+            billing::BillingBanner {}
             Outlet::<Route> {}
         },
         _ => {

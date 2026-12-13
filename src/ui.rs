@@ -202,3 +202,44 @@ pub fn short_dt(ts: &str) -> String {
         _ => ts.to_string(),
     }
 }
+
+/// Timestamp ISO-8601 ("2025-12-13T15:30:00.123+00:00" ou "...Z") -> segundos Unix.
+pub fn iso_to_epoch(ts: &str) -> Option<i64> {
+    let days = days_from_civil(ts.get(..10)?)?;
+    let t = ts.get(11..)?;
+    let (h, m, s) = (t.get(..2)?.parse::<i64>().ok()?, t.get(3..5)?.parse::<i64>().ok()?, t.get(6..8)?.parse::<i64>().ok()?);
+    // fuso: o que vier depois dos segundos/frações
+    let rest = t[8..].trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let off = match rest {
+        "" | "Z" => 0,
+        o => {
+            let sign = if o.starts_with('-') { -1 } else { 1 };
+            let (oh, om) = (o.get(1..3)?.parse::<i64>().ok()?, o.get(4..6).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0));
+            sign * (oh * 3600 + om * 60)
+        }
+    };
+    Some(days * 86_400 + h * 3600 + m * 60 + s - off)
+}
+
+/// Segundos Unix -> ISO-8601 UTC.
+pub fn epoch_to_iso(t: i64) -> String {
+    let (y, m, d) = civil_from_days(t.div_euclid(86_400));
+    let s = t.rem_euclid(86_400);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s % 3600 / 60, s % 60)
+}
+
+pub fn now_epoch() -> i64 {
+    iso_to_epoch(&utc_iso_in(0)).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+
+    #[test]
+    fn iso() {
+        assert_eq!(iso_to_epoch("1970-01-02T00:00:00Z"), Some(86_400));
+        assert_eq!(iso_to_epoch("1970-01-01T00:00:00.123456-03:00"), Some(10_800));
+        assert_eq!(iso_to_epoch("2026-12-13T12:00:00+00:00").map(epoch_to_iso).as_deref(), Some("2026-12-13T12:00:00Z"));
+    }
+}
