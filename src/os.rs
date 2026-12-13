@@ -81,12 +81,38 @@ pub fn status_class(s: &str) -> &'static str {
     }
 }
 
+/// Só vale guardar rascunho com algo preenchido.
+pub fn draft_has_content(o: &NewOs) -> bool {
+    [&o.client_name, &o.client_phone, &o.device_model, &o.defect_reported].iter().any(|v| !v.trim().is_empty())
+}
+
 #[component]
 pub fn OsNew() -> Element {
     let nav = navigator();
     let mut os = use_signal(NewOs::default);
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
+    let mut restored = use_signal(|| false);
+    let mut loaded = use_signal(|| false);
+
+    // Rascunho automático no navegador (como o TypeScript): restaura ao abrir e grava a cada mudança.
+    use_future(move || async move {
+        if let Ok(v) = document::eval("return localStorage.getItem('fx_os_draft');").await {
+            if let Some(d) = v.as_str().and_then(|s| serde_json::from_str::<NewOs>(s).ok()).filter(draft_has_content) {
+                os.set(d);
+                restored.set(true);
+            }
+        }
+        loaded.set(true);
+    });
+    use_effect(move || {
+        let o = os();
+        if loaded() && draft_has_content(&o) {
+            if let Ok(js) = serde_json::to_string(&serde_json::to_string(&o).unwrap_or_default()) {
+                document::eval(&format!("localStorage.setItem('fx_os_draft', {js});"));
+            }
+        }
+    });
 
     let submit = move |e: FormEvent| async move {
         e.prevent_default();
@@ -98,7 +124,7 @@ pub fn OsNew() -> Element {
         match api::create_service_order(os()).await {
             Ok(id) => {
                 // Impressão automática (Configurações › Impressão): a tela da OS imprime ao abrir
-                document::eval("if (localStorage.getItem('autoPrint') === 'true') sessionStorage.setItem('fx_print_once', '1');");
+                document::eval("localStorage.removeItem('fx_os_draft'); if (localStorage.getItem('autoPrint') === 'true') sessionStorage.setItem('fx_print_once', '1');");
                 nav.replace(Route::OsDetail { id });
             }
             Err(err) => error.set(Some(crate::ui::clean_err(&err))),
@@ -124,6 +150,20 @@ pub fn OsNew() -> Element {
             header { class: "page-head",
                 h1 { "Nova OS" }
                 Link { to: Route::OsList {}, "Voltar" }
+            }
+            if restored() {
+                div { class: "card draft-banner", role: "status",
+                    span { class: "icon tile", aria_hidden: "true", "history" }
+                    div { class: "todo-text",
+                        p { "Rascunho recuperado automaticamente" }
+                        small { class: "muted", "Restauramos as informações que você estava preenchendo antes de sair." }
+                    }
+                    button { r#type: "button", class: "tonal", onclick: move |_| {
+                        document::eval("localStorage.removeItem('fx_os_draft');");
+                        os.set(NewOs::default());
+                        restored.set(false);
+                    }, "Descartar" }
+                }
             }
             crate::ai::AiFill { on_fill: move |n: NewOs| os.set(n) }
             form { class: "card form", onsubmit: submit,
@@ -753,3 +793,16 @@ fn Delivery(id: String, on_done: EventHandler<()>) -> Element {
     }
 }
 
+
+#[cfg(test)]
+mod draft_tests {
+    #[test]
+    fn rascunho() {
+        let mut o = crate::models::NewOs::default();
+        assert!(!super::draft_has_content(&o));
+        o.device_model = "  ".into();
+        assert!(!super::draft_has_content(&o));
+        o.client_phone = "11999990000".into();
+        assert!(super::draft_has_content(&o));
+    }
+}

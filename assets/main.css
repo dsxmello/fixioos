@@ -601,3 +601,5 @@ button.block { width: 100%; }
 .tonal.quiet { background: transparent; color: var(--muted); }
 .tag { font-size: .68rem; font-weight: 900; padding: 1px 7px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); }
 .chip .icon { font-size: 18px; vertical-align: -4px; }
+.icon.sev { border-left: 0; }
+.draft-banner { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 6%, var(--card)); animation: item-in .35s var(--ease-dec); }
