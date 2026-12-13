@@ -58,6 +58,37 @@ const ICON_512: Asset = asset!("/assets/icons/pwa-512x512.png");
 
 /// Manifest do app instalável (mesmo do vite-pwa do TS).
 #[cfg(feature = "server")]
+/// Rotas da versão TypeScript -> rotas atuais.
+#[cfg(feature = "server")]
+const LEGACY_PATHS: [(&str, &str); 17] = [
+    ("/dashboard", "/painel"),
+    ("/calendar", "/agenda"),
+    ("/catalog", "/servicos"),
+    ("/catalog/service/new", "/servicos"),
+    ("/catalog/service/{id}", "/servicos"),
+    ("/catalog/peliculas", "/peliculas"),
+    ("/compatibility", "/peliculas"),
+    ("/inventory", "/estoque"),
+    ("/financial", "/financeiro"),
+    ("/financial/{tab}", "/financeiro"),
+    ("/settings", "/configuracoes"),
+    ("/suppliers", "/fornecedores"),
+    ("/activities", "/avisos"),
+    ("/os/new", "/os/nova"),
+    ("/definir-palavra-passe", "/reset-password"),
+    ("/vitrine", "/"),
+    ("/vitrine/{*rest}", "/"),
+];
+
+#[cfg(feature = "server")]
+fn legacy_redirect(to: String, query: Option<String>) -> dioxus::server::axum::response::Redirect {
+    let to = match query.filter(|q| !q.is_empty()) {
+        Some(q) => format!("{to}?{q}"),
+        None => to,
+    };
+    dioxus::server::axum::response::Redirect::permanent(&to)
+}
+
 fn manifest() -> String {
     serde_json::json!({
         "id": "/", "name": "fixioOS", "short_name": "fixioOS",
@@ -190,7 +221,18 @@ fn main() {
         push::srv::start();
         let sw = get(|| async { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "no-cache")], push::SERVICE_WORKER) });
         let mf = get(|| async { ([(header::CONTENT_TYPE, "application/manifest+json")], manifest()) });
-        Ok::<_, anyhow::Error>(dioxus::server::router(App).route("/sw.js", sw).route("/manifest.webmanifest", mf))
+        let mut r = dioxus::server::router(App).route("/sw.js", sw).route("/manifest.webmanifest", mf);
+        // Endereços antigos da versão TypeScript (favoritos e links já enviados a clientes)
+        for (old, new) in LEGACY_PATHS {
+            r = r.route(old, get(move |q: dioxus::server::axum::extract::RawQuery| async move { legacy_redirect(new.to_string(), q.0) }));
+        }
+        for (old, prefix) in [("/l/{key}", "/store/"), ("/form/{key}", "/formulario/")] {
+            r = r.route(old, get(move |dioxus::server::axum::extract::Path(key): dioxus::server::axum::extract::Path<String>, q: dioxus::server::axum::extract::RawQuery| async move {
+                let key = if key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') { key } else { String::new() };
+                legacy_redirect(format!("{prefix}{key}"), q.0)
+            }));
+        }
+        Ok::<_, anyhow::Error>(r)
     });
     #[cfg(not(feature = "server"))]
     dioxus::launch(App);
