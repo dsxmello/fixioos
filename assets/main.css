@@ -754,3 +754,7 @@ html.font-system body, html.font-system button, html.font-system input, html.fon
 .card-flags .icon { font-size: 16px; font-variation-settings: "FILL" 1; }
 .flag-ok { color: var(--ok); } .flag-warn { color: #d97706; } .flag-ok2 { color: #059669; }
 html.dark .flag-warn { color: #fbbf24; } html.dark .flag-ok2 { color: #34d399; }
+.quote-done .stack { width: 100%; display: grid; gap: 10px; }
+.quote-done .stack > * { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; border-radius: 12px; }
+.btn.ok-btn { background: #059669; color: #fff; font-weight: 800; text-decoration: none; }
+.btn.ok-btn:hover { background: #047857; }

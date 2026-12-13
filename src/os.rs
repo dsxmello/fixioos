@@ -345,6 +345,8 @@ pub fn OsDetail(id: String) -> Element {
         }
     });
 
+    let mut confirm_done = use_signal(|| false);
+    let base = use_resource(api::public_url);
     let set_status = use_callback({
         let id = id.clone();
         move |to: String| {
@@ -397,7 +399,32 @@ pub fn OsDetail(id: String) -> Element {
                     }
                 });
             };
+            let base_url = match &*base.read() { Some(Ok(b)) => b.clone(), _ => String::new() };
+            let first = os.fields.client_name.split_whitespace().next().unwrap_or_default().to_string();
+            let phone = os.fields.client_phone.clone().filter(|p| !p.trim().is_empty());
+            let wa_href = phone.as_ref().map(|p| format!("https://wa.me/{}?text={}", crate::public::wa_phone(p),
+                crate::public::url_encode(&done_message(&first, &os.fields.device_model, os.os_number.unwrap_or_default(), os.fields.total_price,
+                    &os.public_token.as_ref().map(|t| format!("{base_url}/tracking/{t}")).unwrap_or_default()))));
             rsx! {
+                if confirm_done() {
+                    div { class: "modal-scrim", onclick: move |_| confirm_done.set(false) }
+                    div { class: "card form sheet quote-done", role: "dialog", aria_modal: "true", aria_label: "Reparo concluído",
+                        span { class: "done-icon", aria_hidden: "true", span { class: "icon", "build_circle" } }
+                        h2 { "Reparo Concluído!" }
+                        p { class: "muted small", "Deseja avisar o cliente " strong { "{os.fields.client_name}" } " via WhatsApp que o aparelho já está pronto para retirada?" }
+                        if let Some(p) = &phone { span { class: "chip active", "WhatsApp: {p}" } }
+                        div { class: "stack",
+                            if let Some(href) = wa_href.clone() {
+                                a { class: "btn ok-btn", href: "{href}", target: "_blank", rel: "noopener noreferrer",
+                                    onclick: move |_| { confirm_done.set(false); set_status("Concluído".to_string()); },
+                                    span { class: "icon", aria_hidden: "true", "chat" } " Sim, enviar WhatsApp de Pronto" }
+                            }
+                            button { r#type: "button", class: "tonal", disabled: busy(), onclick: move |_| { confirm_done.set(false); set_status("Concluído".to_string()); },
+                                span { class: "icon", aria_hidden: "true", "check" } " Apenas Concluir (Sem WhatsApp)" }
+                            button { r#type: "button", class: "link", onclick: move |_| confirm_done.set(false), "Cancelar" }
+                        }
+                    }
+                }
                 header { class: "os-bar",
                     div { class: "os-title",
                         Link { class: "icon-btn", to: Route::OsList {}, aria_label: "Voltar para a lista", span { class: "icon", "arrow_back" } }
@@ -411,7 +438,7 @@ pub fn OsDetail(id: String) -> Element {
                         }
                         button { class: "round", title: "Imprimir OS", aria_label: "Imprimir OS", onclick: move |_| { document::eval("window.print()"); }, span { class: "icon", "print" } }
                         if !done && !closed {
-                            button { class: "pill-btn success", disabled: busy(), onclick: move |_| set_status("Concluído".to_string()), span { class: "icon", "check_circle" } span { "Concluir" } }
+                            button { class: "pill-btn success", disabled: busy(), onclick: move |_| confirm_done.set(true), span { class: "icon", "check_circle" } span { "Concluir" } }
                         }
                         if !closed {
                             a { class: "pill-btn success", href: "#entrega", span { class: "icon", "handshake" } span { "Entregar" } }
@@ -521,7 +548,7 @@ pub fn OsDetail(id: String) -> Element {
                 }
                 div { class: "mobile-actions no-print",
                     if !done && !closed {
-                        button { class: "pill-btn success", disabled: busy(), onclick: move |_| set_status("Concluído".to_string()), span { class: "icon", "check_circle" } span { "Concluir" } }
+                        button { class: "pill-btn success", disabled: busy(), onclick: move |_| confirm_done.set(true), span { class: "icon", "check_circle" } span { "Concluir" } }
                     } else if !closed {
                         a { class: "pill-btn success", href: "#entrega", span { class: "icon", "handshake" } span { "Entregar" } }
                     }
@@ -821,5 +848,21 @@ mod draft_tests {
         assert!(!super::draft_has_content(&o));
         o.client_phone = "11999990000".into();
         assert!(super::draft_has_content(&o));
+    }
+}
+
+/// Aviso de "pronto para retirar" (mesmo texto do TS).
+pub fn done_message(first: &str, device: &str, number: i64, total: f64, link: &str) -> String {
+    format!(
+        "Olá, {first}! Passando para avisar que o reparo do seu {device} (OS #{number}) foi concluído com sucesso! 🎉\n\nVocê já pode passar aqui na assistência para retirar seu aparelho.\n\nValor total: R$ {total:.2}\nAcompanhe aqui: {link}"
+    )
+}
+
+#[cfg(test)]
+mod done_tests {
+    #[test]
+    fn aviso_de_pronto() {
+        let m = super::done_message("Ana", "iPhone 11", 42, 350.0, "https://exemplo.test/tracking/x");
+        assert!(m.starts_with("Olá, Ana! ") && m.contains("(OS #42)") && m.contains("R$ 350.00") && m.ends_with("/tracking/x"));
     }
 }
