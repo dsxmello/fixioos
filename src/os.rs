@@ -224,6 +224,8 @@ pub fn OsNew() -> Element {
 fn ItemsEditor(items: Vec<OsItem>, on_change: EventHandler<Vec<OsItem>>) -> Element {
     let mut draft = use_signal(|| OsItem { quantity: 1, ..Default::default() });
     let stock = use_resource(crate::inventory::list_products);
+    let costs = use_resource(|| api::can("costs".into()));
+    let see_costs = matches!(&*costs.read(), Some(Ok(true)));
     let list = items.clone();
     let add = move |_| {
         let mut it = draft();
@@ -273,6 +275,7 @@ fn ItemsEditor(items: Vec<OsItem>, on_change: EventHandler<Vec<OsItem>>) -> Elem
                     }
                 }
                 if it.unit_price > 0.0 { span { "{brl(it.unit_price * it.quantity as f64)}" } }
+                if see_costs && it.cost.unwrap_or(0.0) > 0.0 { span { class: "muted small", "custo {brl(it.cost.unwrap_or(0.0) * it.quantity as f64)}" } }
                 button { r#type: "button", class: "link", aria_label: "Remover {it.name}",
                     onclick: {
                         let items = items.clone();

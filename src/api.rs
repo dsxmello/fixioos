@@ -819,6 +819,15 @@ pub async fn delete_service_order(id: String) -> Result<(), ServerFnError> {
     db::Db::new().await?.delete("service_orders", &id).await
 }
 
+/// Permissão da equipe (dono tem todas). Só para esconder dados na tela; o banco aplica de verdade.
+#[server]
+pub async fn can(permission: String) -> Result<bool, ServerFnError> {
+    if !permission.chars().all(|c| c.is_ascii_lowercase() || c == '_') || permission.len() > 40 {
+        return Err(fail("Permissão inválida."));
+    }
+    db::Db::new().await?.rpc("has_permission", &json!({ "p_permission": permission })).await
+}
+
 #[server]
 pub async fn change_status(id: String, to: String) -> Result<(), ServerFnError> {
     if !STATUSES.contains(&to.as_str()) {
