@@ -241,6 +241,7 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                 button { class: if open() { "nav-item active" } else { "nav-item" }, aria_expanded: "{open()}", onclick: move |_| open.toggle(),
                     span { class: "icon", aria_hidden: "true", "menu" } span { "Mais" } }
             }
+            div { class: "status-bar-scrim material-bar", aria_hidden: "true" }
             div { class: "scrim", onclick: move |_| open.set(false) }
             aside { class: "sidebar", aria_label: "Menu",
                 button { class: "store-card", aria_haspopup: "dialog", onclick: move |_| account.set(true),

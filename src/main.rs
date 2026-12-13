@@ -254,7 +254,7 @@ fn App() -> Element {
         document::Style { {format!("@font-face{{font-family:'Plus Jakarta Sans';font-weight:400 800;font-display:swap;src:url({FONT_TEXT}) format('woff2')}}@font-face{{font-family:'Material Symbols Rounded';font-weight:400 600;font-display:block;src:url({FONT_ICONS}) format('woff2')}}")} }
         document::Stylesheet { href: THEME_CSS }
         document::Stylesheet { href: CSS }
-        document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
+        document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }
         document::Meta { name: "theme-color", content: "#F7F4FF" }
         document::Link { rel: "manifest", href: "/manifest.webmanifest" }
         document::Link { rel: "icon", r#type: "image/svg+xml", href: ICON_SVG }
