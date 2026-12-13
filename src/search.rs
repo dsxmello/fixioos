@@ -130,8 +130,8 @@ window.addEventListener('keydown', (e) => {
 
 /// Botão do menu + janela de busca.
 #[component]
-pub fn SmartSearch() -> Element {
-    let mut open = use_signal(|| false);
+pub fn SmartSearch(open: Signal<bool>) -> Element {
+    let mut open = open;
     let mut q = use_signal(String::new);
     let mut sel = use_signal(|| 0usize);
     let films = use_hook(crate::onboarding::films);
@@ -172,11 +172,6 @@ pub fn SmartSearch() -> Element {
     let hits2 = hits.clone();
     let rows: Vec<(bool, Hit)> = hits.iter().enumerate().map(|(i, h)| (i == 0 || hits[i - 1].group != h.group, h.clone())).collect();
     rsx! {
-        button { class: "search-btn", onclick: move |_| open.set(true), aria_haspopup: "dialog",
-            span { class: "icon", aria_hidden: "true", "search" }
-            span { class: "who", strong { "Pesquisa Inteligente" } small { "Buscar clientes, OS, peças…" } }
-            kbd { "⌘K" }
-        }
         if open() {
             div { class: "modal-scrim", onclick: move |_| open.set(false) }
             div { class: "search-modal", role: "dialog", aria_modal: "true", aria_label: "Pesquisa Inteligente",

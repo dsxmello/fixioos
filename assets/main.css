@@ -167,11 +167,17 @@ h1 { font-weight: 800; letter-spacing: -.02em; }
 .content { min-width: 0; }
 .content .page { max-width: 1280px; padding: 24px; }
 .content .page.narrow { max-width: 760px; }
-.mobile-bar, .scrim { display: none; }
+.bottom-nav, .scrim { display: none; }
 .icon-btn { background: none; color: var(--fg); padding: 8px; min-height: 44px; min-width: 44px; display: grid; place-items: center; }
 @media (max-width: 900px) {
   .shell { grid-template-columns: 1fr; }
-  .mobile-bar { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 20; padding: 6px 10px; background: var(--md-sys-color-surface-container-lowest); border-bottom: 1px solid var(--line); }
+  .bottom-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; padding: 4px 4px env(safe-area-inset-bottom); background: var(--md-sys-color-surface-container); border-top: 1px solid var(--line); }
+  .bottom-nav .nav-item { flex-direction: column; gap: 2px; padding: 6px 0 4px; min-height: 60px; font-size: .68rem; text-align: center; justify-content: flex-start; line-height: 1.1; border-radius: 0; background: none; color: var(--muted); }
+  .bottom-nav .nav-item .icon { width: 56px; max-width: 100%; height: 30px; border-radius: 999px; display: grid; place-items: center; }
+  .bottom-nav .nav-item.active { color: var(--fg); font-weight: 700; background: none; }
+  .bottom-nav .nav-item.active .icon { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+  .content { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .menu-open .sidebar { z-index: 45; }
   .sidebar { position: fixed; z-index: 40; left: 0; top: 0; width: min(300px, 85vw); transform: translateX(-100%); transition: transform .22s cubic-bezier(.2,0,0,1); }
   .menu-open .sidebar { transform: none; box-shadow: 0 0 40px rgb(0 0 0 / .35); }
   .menu-open .scrim { display: block; position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / .4); }
@@ -184,7 +190,7 @@ h1 { font-weight: 800; letter-spacing: -.02em; }
 .greet { margin: 0; font-size: clamp(1.6rem, 3vw, 2.2rem); }
 .greet em { font-style: normal; color: var(--accent); }
 .greet-date { margin: 4px 0 0; color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-@media print { .sidebar, .mobile-bar, .scrim { display: none !important; } .shell { display: block; } }
+@media print { .sidebar, .bottom-nav, .scrim { display: none !important; } .shell { display: block; } }
 /* --- Painel (igual ao TypeScript) --- */
 .dash { display: grid; gap: 20px; }
 .dash-grid { display: grid; grid-template-columns: minmax(0, 2.6fr) minmax(280px, 1fr); gap: 20px; align-items: start; }

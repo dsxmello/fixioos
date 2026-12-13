@@ -138,6 +138,7 @@ fn initials(s: &str) -> String {
 pub fn Shell(on_logout: EventHandler<()>) -> Element {
     let me = use_resource(me);
     let mut open = use_signal(|| false);
+    let mut search = use_signal(|| false);
     let cur = use_route::<Route>();
     // Fecha o menu do celular ao trocar de página
     use_effect(use_reactive!(|cur| { let _ = cur; open.set(false); }));
@@ -149,9 +150,15 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
     let m = me.read().as_ref().and_then(|r| r.as_ref().ok()).cloned().unwrap_or_default();
     rsx! {
         div { class: if open() { "shell menu-open" } else { "shell" },
-            header { class: "mobile-bar",
-                button { class: "icon-btn", aria_label: "Abrir menu", aria_expanded: "{open()}", onclick: move |_| open.toggle(), span { class: "icon", "menu" } }
-                strong { if m.store.is_empty() { "fixioOS" } else { "{m.store}" } }
+            nav { class: "bottom-nav", aria_label: "Atalhos",
+                Item { to: Route::Dashboard {}, icon: "space_dashboard", label: "Visão Geral" }
+                Item { to: Route::Board {}, icon: "view_kanban", label: "Mesa de Reparo" }
+                Item { to: Route::Notices {}, icon: "notifications", label: "Avisos" }
+                Item { to: Route::Pdv {}, icon: "qr_code_scanner", label: "Frente de Caixa" }
+                button { class: if search() { "nav-item active" } else { "nav-item" }, onclick: move |_| search.set(true),
+                    span { class: "icon", aria_hidden: "true", "search" } span { "Buscar" } }
+                button { class: if open() { "nav-item active" } else { "nav-item" }, aria_expanded: "{open()}", onclick: move |_| open.toggle(),
+                    span { class: "icon", aria_hidden: "true", "menu" } span { "Mais" } }
             }
             div { class: "scrim", onclick: move |_| open.set(false) }
             aside { class: "sidebar", aria_label: "Menu",
@@ -163,7 +170,11 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                     }
                     span { class: "icon", aria_hidden: "true", "chevron_right" }
                 }
-                crate::search::SmartSearch {}
+        button { class: "search-btn", onclick: move |_| search.set(true), aria_haspopup: "dialog",
+            span { class: "icon", aria_hidden: "true", "search" }
+            span { class: "who", strong { "Pesquisa Inteligente" } small { "Buscar clientes, OS, peças…" } }
+            kbd { "⌘K" }
+        }
                 nav {
                     NavGroup { id: Group::Hoje, label: "Hoje",
                         Item { to: Route::Dashboard {}, icon: "space_dashboard", label: "Visão Geral" }
@@ -201,6 +212,7 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                 }
             }
             div { class: "content", Outlet::<Route> {} }
+            crate::search::SmartSearch { open: search }
         }
     }
 }
