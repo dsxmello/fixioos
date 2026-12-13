@@ -151,7 +151,7 @@ el.style.setProperty('--reveal-delay',Math.min(step++,10)*40+'ms');el.classList.
 el.addEventListener('animationend',function f(e){if(e.target!==el)return;el.classList.remove('reveal-in');el.style.removeProperty('--reveal-delay');el.removeEventListener('animationend',f)})})}
 function collect(n,out){var all=n.matches(SEL)?[n]:[];all=all.concat([].slice.call(n.querySelectorAll(SEL)));
 all.forEach(function(el){if(el.dataset.revealDone||out.length>=80)return;el.dataset.revealDone='1';
-if(el.closest('[role=dialog]'))return;var p=el.parentElement&&el.parentElement.closest('[data-reveal-done]');if(p)return;out.push(el)})}
+if(el.closest('[role=dialog]')||el.classList.contains('skeleton'))return;var p=el.parentElement&&el.parentElement.closest('[data-reveal-done]');if(p)return;out.push(el)})}
 new MutationObserver(function(ms){if(off())return;var out=[],now=performance.now();
 ms.forEach(function(m){m.addedNodes.forEach(function(n){if(!(n instanceof HTMLElement))return;
 if(n.classList.contains('page-enter')){opened=now;step=0}

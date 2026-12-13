@@ -853,3 +853,7 @@ button.store-card { width: 100%; text-align: left; font: inherit; color: inherit
 /* viewport-fit=cover (como no TS): o conteúdo sai de baixo do notch e da barra de gestos */
 body { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
 @media (max-width: 900px) { .sidebar { padding-top: calc(18px + env(safe-area-inset-top, 0px)); padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); } }
+
+/* Componente Loading */
+.loading-sk { display: grid; gap: 12px; }
+.skeleton.short { min-height: 72px; }

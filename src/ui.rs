@@ -47,6 +47,18 @@ pub fn Number(label: String, value: i64, on_input: EventHandler<i64>) -> Element
     }
 }
 
+/// Carregando: blocos no formato do conteúdo (skeleton), como no TS.
+#[component]
+pub fn Loading() -> Element {
+    rsx! {
+        div { class: "loading-sk", role: "status", aria_busy: "true",
+            span { class: "visually-hidden", "Carregando…" }
+            div { class: "card skeleton", aria_hidden: "true" }
+            div { class: "card skeleton short", aria_hidden: "true" }
+        }
+    }
+}
+
 #[component]
 pub fn ErrorMsg(error: Option<String>) -> Element {
     rsx! {

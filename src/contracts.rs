@@ -774,7 +774,7 @@ pub fn ContractNew() -> Element {
     let data = use_resource(contract_defaults);
     rsx! {
         match &*data.read() {
-            None => rsx! { p { "Carregando…" } },
+            None => rsx! { crate::ui::Loading {} },
             Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(f)) => rsx! { ContractForm { id: None, initial: f.clone() } },
         }
@@ -789,7 +789,7 @@ pub fn ContractEdit(id: String) -> Element {
     });
     rsx! {
         match &*data.read() {
-            None => rsx! { p { "Carregando…" } },
+            None => rsx! { crate::ui::Loading {} },
             Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(c)) => rsx! { ContractForm { id: Some(c.id.clone()), initial: c.f.clone() } },
         }
@@ -906,7 +906,7 @@ pub fn ContractView(id: String) -> Element {
     rsx! {
         main { class: "page narrow",
             match &*data.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(c)) => {
                     let sign_link = format!("{base_url}/contrato/{}", c.public_token);
@@ -1013,7 +1013,7 @@ pub fn ContractPublic(token: String) -> Element {
     rsx! {
         main { class: "page narrow public",
             match &*data.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } p { "Contrato não encontrado." } } },
                 Some(Ok(Some(c))) if c.status == "awaiting_client_form" => rsx! {
@@ -1100,7 +1100,7 @@ pub fn ContractClientForm(token: String) -> Element {
                     }
                 },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
             }
         }
     }

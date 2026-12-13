@@ -182,7 +182,7 @@ pub fn Inventory() -> Element {
                     value: search, oninput: move |e| search.set(e.value()) }
             }
             match &*list.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
                 Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
                 Some(Ok(items)) => {
                     let shown: Vec<&Product> = items.iter()
@@ -498,7 +498,7 @@ pub fn Services() -> Element {
             input { r#type: "search", class: "search", placeholder: "Buscar aparelho ou serviço", aria_label: "Buscar",
                 value: search, oninput: move |e| search.set(e.value()) }
             match &*list.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
                 Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
                 Some(Ok(items)) => rsx! {
                     CatalogGroups { items: items.clone(), on_done: move |_| list.restart() }

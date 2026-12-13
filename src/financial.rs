@@ -376,7 +376,7 @@ fn Fixed() -> Element {
         }
         if editing().is_none() { ErrorMsg { error: error() } }
         match &*list.read() {
-            None => rsx! { p { "Carregando…" } },
+            None => rsx! { crate::ui::Loading {} },
             Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
             Some(Ok(items)) => {
                 let due: Vec<&FixedExpense> = items.iter().filter(|x| x.applies(&month)).collect();
@@ -406,7 +406,7 @@ fn History() -> Element {
     let list = use_resource(cash_history);
     rsx! {
         match &*list.read() {
-            None => rsx! { p { "Carregando…" } },
+            None => rsx! { crate::ui::Loading {} },
             Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
             Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum caixa fechado ainda." } },
             Some(Ok(items)) => rsx! {
@@ -468,7 +468,7 @@ fn Report() -> Element {
             Field { label: "Até", kind: "date", value: to(), on_input: move |v| to.set(v) }
         }
         match &*data.read() {
-            None => rsx! { p { "Carregando…" } },
+            None => rsx! { crate::ui::Loading {} },
             Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
             Some(Ok(txs)) => {
                 let (income, expense, profit, by_method, by_cat) = summarize(txs);

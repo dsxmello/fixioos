@@ -202,7 +202,7 @@ pub fn QuickUpload(token: String) -> Element {
     rsx! {
         main { class: "page narrow public",
             match &*data.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } } },
                 Some(Ok(Some(os))) => rsx! {

@@ -128,7 +128,7 @@ pub fn ResetPassword() -> Element {
     rsx! {
         main { class: "login",
             match ready() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { div { class: "card", p { class: "error", "{crate::ui::clean_err(&e)}" } Link { to: Route::Login {}, "Voltar ao login" } } },
                 Some(Ok(())) => rsx! {
                     form { class: "card", onsubmit: submit,

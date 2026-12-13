@@ -332,7 +332,7 @@ pub fn Store(slug: String) -> Element {
     rsx! {
         main { class: "page public",
             match &*data.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Loja não encontrada" } } },
                 Some(Ok(Some(p))) => {
@@ -507,7 +507,7 @@ pub fn StoreProduct(slug: String, product: String) -> Element {
     rsx! {
         main { class: "page narrow public",
             match &*data.read() {
-                None => rsx! { p { "Carregando…" } },
+                None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
                 Some(Ok(None)) => rsx! { section { class: "card", h1 { "Produto não encontrado" } Link { to: Route::Store { slug: slug.clone() }, "Ver a loja" } } },
                 Some(Ok(Some((s, it)))) => rsx! {
@@ -808,7 +808,7 @@ pub fn Requests() -> Element {
     rsx! {
         ErrorMsg { error: error() }
         match &*list.read() {
-            None => rsx! { p { "Carregando…" } },
+            None => rsx! { crate::ui::Loading {} },
             Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum pedido pelo site ainda." } },
             Some(Ok(items)) => rsx! {
@@ -882,7 +882,7 @@ fn Items() -> Element {
             }
         }
         match &*list.read() {
-            None => rsx! { p { "Carregando…" } },
+            None => rsx! { crate::ui::Loading {} },
             Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(items)) => rsx! {
                 ul { class: "tx-list",
@@ -906,7 +906,7 @@ fn StoreSettings() -> Element {
     let data = use_resource(my_store);
     rsx! {
         match &*data.read() {
-            None => rsx! { p { "Carregando…" } },
+            None => rsx! { crate::ui::Loading {} },
             Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(st)) => rsx! { StoreSettingsForm { initial: st.clone() } },
         }

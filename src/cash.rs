@@ -42,7 +42,7 @@ pub fn CashPanel() -> Element {
     let parse = |v: String| v.replace(',', ".").parse::<f64>().unwrap_or(0.0);
 
     let body = match &*state.read() {
-        None => rsx! { p { "Carregando…" } },
+        None => rsx! { crate::ui::Loading {} },
         Some(Err(err)) => rsx! { p { class: "error", role: "alert", "{err}" } },
         Some(Ok(CashState { open: None, last_closed_amount })) => {
             let suggested = last_closed_amount.unwrap_or(0.0);
