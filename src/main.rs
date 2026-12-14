@@ -44,7 +44,7 @@ use photos::QuickUpload;
 use contracts::{ContractClientForm, ContractEdit, ContractNew, ContractPublic, ContractView, Contracts};
 use admin::Admin;
 use ai::Assistant;
-use auth::{AuthCallback, ResetPassword};
+use auth::ResetPassword;
 use settings::SettingsPage;
 use storefront::{OnlineStore, Store, StoreModelPage, StoreProduct};
 use os::{OsDetail, OsEdit, OsList, OsNew};
@@ -123,8 +123,6 @@ pub enum Route {
     Tracking { token: String },
     #[route("/os/upload/:token")]
     QuickUpload { token: String },
-    #[route("/auth/callback")]
-    AuthCallback {},
     #[route("/reset-password")]
     ResetPassword {},
     #[route("/store/:slug")]
@@ -288,13 +286,6 @@ fn Login() -> Element {
         busy.set(false);
     };
     let mut info = use_signal(|| None::<String>);
-    let google = move |_| async move {
-        match auth::google_url().await {
-            // Sai do app para o Google; volta em /auth/callback
-            Ok(url) => { let _ = document::eval(&format!("window.location.href = {};", serde_json::to_string(&url).unwrap_or_default())); }
-            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
-        }
-    };
     let forgot = move |_| async move {
         match auth::request_reset(email()).await {
             Ok(()) => info.set(Some("Se o e-mail estiver cadastrado, enviamos o link de recuperação.".into())),
@@ -339,16 +330,7 @@ fn Login() -> Element {
                     button { r#type: "submit", class: "primary-lg", disabled: busy(), if busy() { "Entrando…" } else { "Entrar" } }
                 }
                 div { class: "or", span { "ou" } }
-                button { r#type: "button", class: "google", onclick: google,
-                    svg { view_box: "0 0 24 24", width: "20", height: "20", "aria-hidden": "true",
-                        path { fill: "#4285F4", d: "M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.08-1.92 3.27-4.74 3.27-8.09z" }
-                        path { fill: "#34A853", d: "M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z" }
-                        path { fill: "#FBBC05", d: "M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9l3.66-2.84z" }
-                        path { fill: "#EA4335", d: "M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A11 11 0 0 0 2.18 7.05l3.66 2.84c.87-2.6 3.3-4.51 6.16-4.51z" }
-                    }
-                    "Entrar com Google"
-                }
-                button { r#type: "button", class: "google", disabled: busy(), onclick: demo, "Ver demonstração (sem cadastro)" }
+                button { r#type: "button", class: "outline-lg", disabled: busy(), onclick: demo, "Ver demonstração (sem cadastro)" }
                 p { class: "muted center small", Link { to: Route::Home {}, "Conheça o FixioOS" } }
             }
         }

@@ -311,8 +311,8 @@ label.caps input { text-transform: none; letter-spacing: normal; font-size: .95r
 .alert.ok { background: color-mix(in srgb, var(--ok) 10%, transparent); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 25%, transparent); }
 .or { display: flex; align-items: center; gap: 12px; font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .or::before, .or::after { content: ""; height: 1px; flex: 1; background: var(--line); }
-.google { display: flex; align-items: center; justify-content: center; gap: 10px; height: 48px; border-radius: 14px; background: var(--md-sys-color-surface-container); border: 1px solid var(--line); color: var(--fg); font-weight: 700; }
-.google:hover { border-color: var(--accent); }
+.outline-lg { display: flex; align-items: center; justify-content: center; gap: 10px; height: 48px; border-radius: 14px; background: var(--md-sys-color-surface-container); border: 1px solid var(--line); color: var(--fg); font-weight: 700; }
+.outline-lg:hover { border-color: var(--accent); }
 .center { text-align: center; justify-content: center; }
 .small { font-size: .75rem; margin: 0; }
 .home { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }

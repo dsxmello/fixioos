@@ -89,7 +89,7 @@ Serve para apresentar o sistema e para testar telas e animações sem uma conta 
 | `contracts.rs` | Contratos de venda, formulário e assinatura do cliente |
 | `storefront.rs`, `public.rs`, `photos.rs` | Loja online e páginas públicas (acompanhamento da OS, envio de fotos) |
 | `notices.rs`, `push.rs` | Avisos, agenda e notificações push |
-| `settings.rs`, `admin.rs`, `auth.rs` | Configurações, painel administrativo, login com Google e recuperação de senha |
+| `settings.rs`, `admin.rs`, `auth.rs` | Configurações, painel administrativo e recuperação de senha |
 | `ai.rs`, `search.rs`, `import.rs`, `calc.rs` | Assistente de IA, pesquisa global, importação da lista do fornecedor e calculadora de preço |
 
 Estilos em `assets/main.css` e tokens de cor do Material 3 em `assets/theme.css`; fontes e ícones são servidos pelo próprio app.

@@ -1,23 +1,11 @@
-//! Login com Google, recuperação de senha e troca de senha.
+//! Recuperação de senha e troca de senha.
 //! Os tokens voltam do Supabase no fragmento (#) da URL; o navegador os entrega ao
 //! servidor, que confere com o Supabase e guarda só no cookie HttpOnly.
 use crate::Route;
 use crate::ui::*;
 use dioxus::prelude::*;
 
-/// URL de login com Google no Supabase (fluxo implícito, volta em /auth/callback).
-#[server]
-pub async fn google_url() -> Result<String, ServerFnError> {
-    let sb = std::env::var("SUPABASE_URL").map_err(|_| crate::api::sb::fail("Servidor sem SUPABASE_URL"))?;
-    let base = std::env::var("PUBLIC_URL").unwrap_or_default();
-    if base.is_empty() {
-        return Err(crate::api::sb::fail("Configure PUBLIC_URL no servidor para entrar com Google."));
-    }
-    let back = crate::public::url_encode(&format!("{}/auth/callback", base.trim_end_matches('/')));
-    Ok(format!("{}/auth/v1/authorize?provider=google&redirect_to={back}", sb.trim_end_matches('/')))
-}
-
-/// Adota a sessão vinda do retorno do Google/e-mail de recuperação, depois de confirmar
+/// Adota a sessão vinda do link do e-mail de recuperação, depois de confirmar
 /// com o Supabase que o token é válido.
 #[server]
 pub async fn adopt_session(access_token: String, refresh_token: String) -> Result<(), ServerFnError> {
@@ -73,32 +61,6 @@ pub fn parse_fragment(hash: &str) -> Option<(String, String)> {
         hash.trim_start_matches('#').split('&').find_map(|kv| kv.strip_prefix(k)?.strip_prefix('=')).map(str::to_string)
     };
     Some((get("access_token")?, get("refresh_token")?))
-}
-
-#[component]
-pub fn AuthCallback() -> Element {
-    let nav = navigator();
-    let mut error = use_signal(|| None::<String>);
-    use_future(move || async move {
-        let Some((a, r)) = take_fragment().await else {
-            error.set(Some("Não foi possível entrar. Tente de novo.".into()));
-            return;
-        };
-        match adopt_session(a, r).await {
-            Ok(()) => { nav.replace(Route::Dashboard {}); }
-            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
-        }
-    });
-    rsx! {
-        main { class: "login",
-            div { class: "card",
-                match error() {
-                    Some(e) => rsx! { p { class: "error", role: "alert", "{crate::ui::clean_err(&e)}" } Link { to: Route::Login {}, "Voltar ao login" } },
-                    None => rsx! { p { "Entrando…" } },
-                }
-            }
-        }
-    }
 }
 
 #[component]
