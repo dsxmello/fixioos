@@ -115,3 +115,7 @@ supabase db push
 ```
 
 A migration `0023_free_access` libera o acesso de todas as lojas (o sistema não tem cobrança).
+
+## Licença
+
+Código sob a [licença MIT](LICENSE). As fontes em `assets/fonts/` mantêm as licenças próprias: Plus Jakarta Sans (SIL Open Font License 1.1) e Material Symbols (Apache 2.0).
