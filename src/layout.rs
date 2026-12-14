@@ -160,6 +160,18 @@ ms.forEach(function(m){m.addedNodes.forEach(function(n){if(!(n instanceof HTMLEl
 if(n.classList.contains('page-enter')){opened=now;step=0}
 if((now-opened<2500||swap.has(m.target))&&n.closest('.page-enter'))collect(n,out)})});play(out)}).observe(document.body,{childList:true,subtree:true});})();"#;
 
+/// Saída animada das janelas (como o AnimatePresence do TS): quando o Dioxus remove uma
+/// janela, uma cópia só visual (sem clique, escondida do leitor de tela) anima e some.
+pub const EXIT_JS: &str = r#"(function(){if(window.__fxExit)return;window.__fxExit=1;var r=document.documentElement;
+var SEL='.sheet,.modal-scrim,.search-modal';
+new MutationObserver(function(ms){if(r.classList.contains('low-end')||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ms.forEach(function(m){m.removedNodes.forEach(function(n){if(!(n instanceof HTMLElement)||!n.matches(SEL)||n.classList.contains('leaving'))return;
+var g=n.cloneNode(true);g.classList.add('leaving');g.setAttribute('aria-hidden','true');g.removeAttribute('id');g.inert=true;
+var src=n.querySelectorAll('input,textarea,select'),dst=g.querySelectorAll('input,textarea,select');for(var i=0;i<src.length;i++)if(dst[i])dst[i].value=src[i].value;
+g.querySelectorAll('[id]').forEach(function(x){x.removeAttribute('id')});
+document.body.appendChild(g);var done=function(){g.remove()};g.addEventListener('animationend',done);setTimeout(done,400)})})
+}).observe(document.body,{childList:true,subtree:true});})();"#;
+
 /// Valores em R$ que sobem até o número (mola como o useSpring do TS: rigidez 120,
 /// amortecimento 24). Marcar com data-count="<número>". Mexe só no texto já existente
 /// e termina exatamente no texto que o Rust escreveu.

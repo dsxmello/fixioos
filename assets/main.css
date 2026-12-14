@@ -903,3 +903,12 @@ body { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 
 .tx-list > li:nth-child(5), .contact-grid > li:nth-child(5), .timeline > li:nth-child(5) { animation-delay: 120ms; }
 .tx-list > li:nth-child(n+6), .contact-grid > li:nth-child(n+6), .timeline > li:nth-child(n+6) { animation-delay: 150ms; }
 .low-end .tab-panel, .low-end .tx-list > li, .low-end .contact-grid > li, .low-end .timeline > li { animation: none; }
+
+/* Saída das janelas (EXIT_JS): fade + leve encolhida; no celular desce */
+.leaving { pointer-events: none !important; }
+.modal-scrim.leaving { animation: fade-out 180ms linear forwards; }
+.sheet.leaving, .search-modal.leaving { animation: sheet-out 180ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards; }
+@media (max-width: 640px) { .sheet.leaving { animation-name: sheet-down; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes sheet-out { to { opacity: 0; scale: .95; } }
+@keyframes sheet-down { to { translate: 0 100%; } }
