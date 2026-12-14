@@ -125,12 +125,12 @@ if(localStorage.getItem('fixio_theme_font')==='system')r.classList.add('font-sys
 
 /// Ripple do Material: onda a partir do ponto do toque. Um único ouvinte no documento.
 pub const RIPPLE_JS: &str = r#"(function(){if(window.__fxRipple)return;window.__fxRipple=1;
-document.addEventListener('click',function(e){var it=e.target.closest&&e.target.closest('.nav-item');var ic=it&&it.querySelector('.icon');if(!ic)return;
-ic.classList.remove('pop');void ic.offsetWidth;ic.classList.add('pop');ic.addEventListener('animationend',function f(){ic.classList.remove('pop');ic.removeEventListener('animationend',f)})});
 var sel='button,a.btn,.chip,.nav-item,.quick-btn,.tile-card,.search-btn,[role=tab],.os-tile,.product-card,.board-card';
 document.addEventListener('pointerdown',function(e){
 if(matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('low-end'))return;
 var h=e.target.closest&&e.target.closest(sel);if(!h||h.disabled)return;
+// Barra inferior: a onda fica só dentro da pílula do ícone (Material 3), não no item retangular
+if(h.closest('.bottom-nav')){var pi=h.querySelector('.icon');if(pi)h=pi;}
 if(getComputedStyle(h).position==='static')h.style.position='relative';
 var r=h.getBoundingClientRect(),s=Math.max(r.width,r.height)*2.2;
 var w=document.createElement('span');w.className='ripple-box';
@@ -144,6 +144,7 @@ document.addEventListener('pointerup',up);document.addEventListener('pointercanc
 
 /// Cards entram em cascata ao abrir uma página e quando os dados chegam logo depois
 /// (até 2,5 s), como o usePageReveal do TS. Só transform/opacity; nada fora da tela.
+/// O que substitui um esqueleto não anima: o esqueleto já ocupava o lugar.
 pub const REVEAL_JS: &str = r#"(function(){if(window.__fxReveal)return;window.__fxReveal=1;
 var SEL='.card',step=0,last=0,opened=0,r=document.documentElement;
 function off(){return r.classList.contains('low-end')||matchMedia('(prefers-reduced-motion: reduce)').matches}
@@ -158,7 +159,8 @@ new MutationObserver(function(ms){if(off())return;var out=[],now=performance.now
 ms.forEach(function(m){m.removedNodes.forEach(function(n){if(n instanceof HTMLElement&&(n.matches('.skeleton,.loading-sk')||n.querySelector('.skeleton')))swap.add(m.target)})});
 ms.forEach(function(m){m.addedNodes.forEach(function(n){if(!(n instanceof HTMLElement))return;
 if(n.classList.contains('page-enter')){opened=now;step=0}
-if((now-opened<2500||swap.has(m.target))&&n.closest('.page-enter'))collect(n,out)})});play(out)}).observe(document.body,{childList:true,subtree:true});})();"#;
+if(swap.has(m.target)){collect(n,[]);return}// no lugar do esqueleto: aparece direto, sem sumir e voltar (era a piscada)
+if(now-opened<2500&&n.closest('.page-enter'))collect(n,out)})});play(out)}).observe(document.documentElement,{childList:true,subtree:true});})();"#;
 
 /// Saída animada das janelas (como o AnimatePresence do TS): quando o Dioxus remove uma
 /// janela, uma cópia só visual (sem clique, escondida do leitor de tela) anima e some.
@@ -170,7 +172,7 @@ var g=n.cloneNode(true);g.classList.add('leaving');g.setAttribute('aria-hidden',
 var src=n.querySelectorAll('input,textarea,select'),dst=g.querySelectorAll('input,textarea,select');for(var i=0;i<src.length;i++)if(dst[i])dst[i].value=src[i].value;
 g.querySelectorAll('[id]').forEach(function(x){x.removeAttribute('id')});
 document.body.appendChild(g);var done=function(){g.remove()};g.addEventListener('animationend',done);setTimeout(done,400)})})
-}).observe(document.body,{childList:true,subtree:true});
+}).observe(document.documentElement,{childList:true,subtree:true});
 addEventListener('beforeunload',function(e){if(window.__fxDirty){e.preventDefault();e.returnValue=''}});
 // Esc fecha a janela de cima (igual clicar fora); a Pesquisa e as fotos tratam o próprio Esc
 document.addEventListener('keydown',function(e){if(e.key!=='Escape'||e.defaultPrevented)return;
@@ -178,7 +180,7 @@ var s=[].slice.call(document.querySelectorAll('.modal-scrim:not(.leaving)'));var
 e.preventDefault();top.click()});
 // Ao abrir uma janela, o cursor vai para o primeiro campo (só com mouse, para não abrir o teclado do celular)
 new MutationObserver(function(ms){if(!matchMedia('(pointer: fine)').matches)return;ms.forEach(function(m){m.addedNodes.forEach(function(n){
-if(n instanceof HTMLElement&&n.matches('.sheet:not(.leaving)')&&!n.contains(document.activeElement)){var f=n.querySelector('[autofocus],input:not([type=hidden]):not([disabled]),textarea,select');if(f)f.focus({preventScroll:true})}})})}).observe(document.body,{childList:true,subtree:true});
+if(n instanceof HTMLElement&&n.matches('.sheet:not(.leaving)')&&!n.contains(document.activeElement)){var f=n.querySelector('[autofocus],input:not([type=hidden]):not([disabled]),textarea,select');if(f)f.focus({preventScroll:true})}})})}).observe(document.documentElement,{childList:true,subtree:true});
 })();"#;
 
 /// Valores em R$ que sobem até o número (mola como o useSpring do TS: rigidez 120,
@@ -197,7 +199,7 @@ el.__raf=requestAnimationFrame(tick)}
 new MutationObserver(function(ms){ms.forEach(function(m){
 if(m.type==='attributes'){var o=parseFloat(m.oldValue);run(m.target,isNaN(o)?0:o);return}
 m.addedNodes.forEach(function(n){if(!(n instanceof HTMLElement))return;(n.matches('[data-count]')?[n]:[]).concat([].slice.call(n.querySelectorAll('[data-count]'))).forEach(function(el){run(el,0)})})})
-}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-count'],attributeOldValue:true});})();"#;
+}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['data-count'],attributeOldValue:true});})();"#;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
@@ -219,11 +221,53 @@ fn group_of(r: &Route) -> Group {
     }
 }
 
+/// Páginas do menu, por seção: a barra lateral e a folha "Mais" do celular usam a mesma lista.
+fn nav_sections(admin: bool) -> Vec<(Group, &'static str, Vec<(Route, &'static str, &'static str)>)> {
+    let mut gestao = vec![
+        (Route::Financial {}, "account_balance_wallet", "Financeiro"),
+        (Route::Assistant {}, "smart_toy", "Assistente IA"),
+    ];
+    if admin {
+        gestao.push((Route::Admin {}, "admin_panel_settings", "Admin da Plataforma"));
+    }
+    gestao.push((Route::SettingsPage {}, "tune", "Configurações"));
+    vec![
+        (Group::Hoje, "Hoje", vec![
+            (Route::Dashboard {}, "space_dashboard", "Visão Geral"),
+            (Route::Board {}, "view_kanban", "Mesa de Reparo"),
+            (Route::Notices {}, "notifications", "Avisos"),
+        ]),
+        (Group::Atendimento, "Atendimento", vec![
+            (Route::Quotes {}, "request_quote", "Orçamentos"),
+            (Route::OsList {}, "build", "Ordens de Serviço"),
+            (Route::Parts {}, "local_shipping", "Encomendas"),
+            (Route::Agenda {}, "calendar_month", "Agenda"),
+            (Route::Contracts {}, "history_edu", "Contratos"),
+        ]),
+        (Group::Vendas, "Vendas", vec![
+            (Route::Pdv {}, "qr_code_scanner", "Frente de Caixa"),
+            (Route::Cash {}, "point_of_sale", "Caixa"),
+            (Route::OnlineStore {}, "storefront", "Vitrine Online"),
+        ]),
+        (Group::Cadastros, "Cadastros", vec![
+            (Route::Inventory {}, "inventory_2", "Estoque"),
+            (Route::Services {}, "devices", "Serviços"),
+            (Route::Clients {}, "people", "Clientes e Fornecedores"),
+            (Route::Films {}, "layers", "Películas"),
+        ]),
+        (Group::Gestao, "Gestão", gestao),
+    ]
+}
+
+fn is_active(cur: &Route, to: &Route) -> bool {
+    // Rotas filhas (OS > detalhe) acendem o item do pai
+    cur == to || (cur.to_string().starts_with(&format!("{to}/")) && *to != (Route::Dashboard {}))
+}
+
 #[component]
 fn Item(to: Route, icon: &'static str, label: &'static str) -> Element {
     let cur = use_route::<Route>();
-    // Rotas filhas (OS > detalhe) acendem o item do pai
-    let active = cur == to || (cur.to_string().starts_with(&format!("{to}/")) && to != (Route::Dashboard {}));
+    let active = is_active(&cur, &to);
     rsx! {
         Link { to, class: if active { "nav-item active" } else { "nav-item" }, aria_current: if active { "page" } else { "false" },
             span { class: "icon", aria_hidden: "true", "{icon}" }
@@ -284,7 +328,7 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
     let person_initial = m.person.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| initials(&m.store));
     let sub = format!("{} · {}", if m.store.is_empty() { "Minha loja" } else { &m.store }, role_label(&m.role));
     rsx! {
-        div { class: if open() { "shell menu-open" } else { "shell" },
+        div { class: "shell",
             nav { class: "bottom-nav", aria_label: "Atalhos",
                 Item { to: Route::Dashboard {}, icon: "space_dashboard", label: "Visão Geral" }
                 Item { to: Route::Board {}, icon: "view_kanban", label: "Mesa de Reparo" }
@@ -296,7 +340,6 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                     span { class: "icon", aria_hidden: "true", "menu" } span { "Mais" } }
             }
             div { class: "status-bar-scrim material-bar", aria_hidden: "true" }
-            div { class: "scrim", onclick: move |_| open.set(false) }
             aside { class: "sidebar", aria_label: "Menu",
                 button { class: "store-card", aria_haspopup: "dialog", onclick: move |_| account.set(true),
                     span { class: "avatar", "{person_initial}" }
@@ -312,34 +355,10 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
             kbd { "⌘K" }
         }
                 nav {
-                    NavGroup { id: Group::Hoje, label: "Hoje",
-                        Item { to: Route::Dashboard {}, icon: "space_dashboard", label: "Visão Geral" }
-                        Item { to: Route::Board {}, icon: "view_kanban", label: "Mesa de Reparo" }
-                        Item { to: Route::Notices {}, icon: "notifications", label: "Avisos" }
-                    }
-                    NavGroup { id: Group::Atendimento, label: "Atendimento",
-                        Item { to: Route::Quotes {}, icon: "request_quote", label: "Orçamentos" }
-                        Item { to: Route::OsList {}, icon: "build", label: "Ordens de Serviço" }
-                        Item { to: Route::Parts {}, icon: "local_shipping", label: "Encomendas" }
-                        Item { to: Route::Agenda {}, icon: "calendar_month", label: "Agenda" }
-                        Item { to: Route::Contracts {}, icon: "history_edu", label: "Contratos" }
-                    }
-                    NavGroup { id: Group::Vendas, label: "Vendas",
-                        Item { to: Route::Pdv {}, icon: "qr_code_scanner", label: "Frente de Caixa" }
-                        Item { to: Route::Cash {}, icon: "point_of_sale", label: "Caixa" }
-                        Item { to: Route::OnlineStore {}, icon: "storefront", label: "Vitrine Online" }
-                    }
-                    NavGroup { id: Group::Cadastros, label: "Cadastros",
-                        Item { to: Route::Inventory {}, icon: "inventory_2", label: "Estoque" }
-                        Item { to: Route::Services {}, icon: "devices", label: "Serviços" }
-                        Item { to: Route::Clients {}, icon: "people", label: "Clientes e Fornecedores" }
-                        Item { to: Route::Films {}, icon: "layers", label: "Películas" }
-                    }
-                    NavGroup { id: Group::Gestao, label: "Gestão",
-                        Item { to: Route::Financial {}, icon: "account_balance_wallet", label: "Financeiro" }
-                        Item { to: Route::Assistant {}, icon: "smart_toy", label: "Assistente IA" }
-                        if m.admin { Item { to: Route::Admin {}, icon: "admin_panel_settings", label: "Admin da Plataforma" } }
-                        Item { to: Route::SettingsPage {}, icon: "tune", label: "Configurações" }
+                    for (g, label, items) in nav_sections(m.admin) {
+                        NavGroup { key: "{label}", id: g, label,
+                            for (to, icon, l) in items { Item { key: "{l}", to, icon, label: l } }
+                        }
                     }
                 }
                 button { class: "nav-item logout", onclick: move |_| on_logout.call(()),
@@ -353,10 +372,49 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
                     div { key: "{k}", class: "page-enter", Outlet::<Route> {} }
                 }
             }
+            if open() {
+                MoreSheet { admin: m.admin, person: if m.person.is_empty() { "Minha conta".to_string() } else { m.person.clone() }, initial: person_initial.clone(), sub: sub.clone(),
+                    on_close: move |_| open.set(false), on_account: move |_| { open.set(false); account.set(true); } }
+            }
             if account() {
                 AccountSheet { me: m.clone(), on_close: move |_| account.set(false), on_saved: move |_| me.restart() }
             }
             crate::search::SmartSearch { open: search }
+        }
+    }
+}
+
+/// Folha "Mais Opções" do celular, como a do TS: conta no topo e todas as páginas por seção.
+#[component]
+fn MoreSheet(admin: bool, person: String, initial: String, sub: String, on_close: EventHandler<()>, on_account: EventHandler<()>) -> Element {
+    let cur = use_route::<Route>();
+    rsx! {
+        div { class: "modal-scrim", onclick: move |_| on_close.call(()) }
+        div { class: "card sheet more-sheet", role: "dialog", aria_modal: "true", aria_label: "Mais opções",
+            div { class: "sheet-handle", aria_hidden: "true" }
+            div { class: "more-head",
+                h2 { "Mais Opções" }
+                button { r#type: "button", class: "icon-btn round", aria_label: "Fechar", onclick: move |_| on_close.call(()),
+                    span { class: "icon", aria_hidden: "true", "close" } }
+            }
+            button { r#type: "button", class: "store-card more-account", onclick: move |_| on_account.call(()),
+                span { class: "avatar", "{initial}" }
+                span { class: "who", strong { "{person}" } small { "{sub}" } }
+                span { class: "icon", aria_hidden: "true", "chevron_right" }
+            }
+            for (_, label, items) in nav_sections(admin) {
+                section { key: "{label}", class: "more-group",
+                    h3 { "{label}" }
+                    for (to, icon, l) in items {
+                        Link { key: "{l}", class: if is_active(&cur, &to) { "more-row active" } else { "more-row" }, to,
+                            onclick: move |_| on_close.call(()),
+                            span { class: "icon tile", aria_hidden: "true", "{icon}" }
+                            span { class: "grow", "{l}" }
+                            span { class: "icon chev", aria_hidden: "true", "chevron_right" }
+                        }
+                    }
+                }
+            }
         }
     }
 }
