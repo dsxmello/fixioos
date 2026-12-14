@@ -362,12 +362,17 @@ pub fn SettingsPage() -> Element {
                     Link { class: "nav-item", to: crate::Route::OnlineStore {}, span { class: "icon", aria_hidden: "true", "storefront" } span { "Loja Online" } }
                 }
                 div { class: "settings-body",
-                    match tab() {
-                        Tab::Team => rsx! { TeamTab {} },
-                        Tab::Look => rsx! { crate::layout::ThemePicker {} },
-                        Tab::Alerts => rsx! { AlertsTab {} },
-                        Tab::Tools => rsx! { ToolsTab {} },
-                        t => rsx! { ProfileTab { key: "{t as u8}", tab: t } },
+                    // Chave por aba: o painel é recriado e entra com animação
+                    for k in std::iter::once(tab() as u8) {
+                        div { key: "{k}", class: "tab-panel",
+                            match tab() {
+                                Tab::Team => rsx! { TeamTab {} },
+                                Tab::Look => rsx! { crate::layout::ThemePicker {} },
+                                Tab::Alerts => rsx! { AlertsTab {} },
+                                Tab::Tools => rsx! { ToolsTab {} },
+                                t => rsx! { ProfileTab { key: "{t as u8}", tab: t } },
+                            }
+                        }
                     }
                 }
             }

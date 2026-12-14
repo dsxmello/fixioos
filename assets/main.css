@@ -884,3 +884,22 @@ body { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 
 .chart-dot { animation: chart-dot 200ms ease-out 450ms both; }
 .low-end .chart-draw, .low-end .chart-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { .chart-draw, .chart-dot { animation: none; } }
+
+/* Abas: o fundo da aba escolhida abre do centro (como o menu lateral) */
+.seg button, .settings-tabs .nav-item { position: relative; isolation: isolate; }
+.seg button.on { background: none; }
+.seg button::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 10px; background: var(--md-sys-color-surface-container-highest); opacity: 0; clip-path: inset(0 40% round 10px); transition: opacity .25s var(--ease-std), clip-path .25s var(--ease-std); }
+.seg button.on::before { opacity: 1; clip-path: inset(0 0 round 10px); }
+.settings-tabs .nav-item.active { background: none; color: var(--md-sys-color-on-secondary-container); }
+.settings-tabs .nav-item::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 12px; background: var(--md-sys-color-secondary-container); opacity: 0; clip-path: inset(0 40% round 12px); transition: opacity .25s var(--ease-std), clip-path .25s var(--ease-std); }
+.settings-tabs .nav-item.active::before { opacity: 1; clip-path: inset(0 0 round 12px); }
+/* Conteúdo da aba entra com fade + subida curta */
+.tab-panel { animation: reveal-in 300ms cubic-bezier(0.05, 0.7, 0.1, 1) both; }
+/* Mais listas em cascata: movimentações, clientes, histórico */
+.tx-list > li, .contact-grid > li, .timeline > li { animation: item-in .35s var(--ease-dec) backwards; }
+.tx-list > li:nth-child(2), .contact-grid > li:nth-child(2), .timeline > li:nth-child(2) { animation-delay: 30ms; }
+.tx-list > li:nth-child(3), .contact-grid > li:nth-child(3), .timeline > li:nth-child(3) { animation-delay: 60ms; }
+.tx-list > li:nth-child(4), .contact-grid > li:nth-child(4), .timeline > li:nth-child(4) { animation-delay: 90ms; }
+.tx-list > li:nth-child(5), .contact-grid > li:nth-child(5), .timeline > li:nth-child(5) { animation-delay: 120ms; }
+.tx-list > li:nth-child(n+6), .contact-grid > li:nth-child(n+6), .timeline > li:nth-child(n+6) { animation-delay: 150ms; }
+.low-end .tab-panel, .low-end .tx-list > li, .low-end .contact-grid > li, .low-end .timeline > li { animation: none; }
