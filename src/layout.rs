@@ -125,6 +125,8 @@ if(localStorage.getItem('fixio_theme_font')==='system')r.classList.add('font-sys
 
 /// Ripple do Material: onda a partir do ponto do toque. Um único ouvinte no documento.
 pub const RIPPLE_JS: &str = r#"(function(){if(window.__fxRipple)return;window.__fxRipple=1;
+document.addEventListener('click',function(e){var it=e.target.closest&&e.target.closest('.nav-item');var ic=it&&it.querySelector('.icon');if(!ic)return;
+ic.classList.remove('pop');void ic.offsetWidth;ic.classList.add('pop');ic.addEventListener('animationend',function f(){ic.classList.remove('pop');ic.removeEventListener('animationend',f)})});
 var sel='button,a.btn,.chip,.nav-item,.quick-btn,.tile-card,.search-btn,[role=tab],.os-tile,.product-card,.board-card';
 document.addEventListener('pointerdown',function(e){
 if(matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('low-end'))return;
@@ -152,10 +154,29 @@ el.addEventListener('animationend',function f(e){if(e.target!==el)return;el.clas
 function collect(n,out){var all=n.matches(SEL)?[n]:[];all=all.concat([].slice.call(n.querySelectorAll(SEL)));
 all.forEach(function(el){if(el.dataset.revealDone||out.length>=80)return;el.dataset.revealDone='1';
 if(el.closest('[role=dialog]')||el.classList.contains('skeleton'))return;var p=el.parentElement&&el.parentElement.closest('[data-reveal-done]');if(p)return;out.push(el)})}
-new MutationObserver(function(ms){if(off())return;var out=[],now=performance.now();
+new MutationObserver(function(ms){if(off())return;var out=[],now=performance.now(),swap=new Set();
+ms.forEach(function(m){m.removedNodes.forEach(function(n){if(n instanceof HTMLElement&&(n.matches('.skeleton,.loading-sk')||n.querySelector('.skeleton')))swap.add(m.target)})});
 ms.forEach(function(m){m.addedNodes.forEach(function(n){if(!(n instanceof HTMLElement))return;
 if(n.classList.contains('page-enter')){opened=now;step=0}
-if(now-opened<2500&&n.closest('.page-enter'))collect(n,out)})});play(out)}).observe(document.body,{childList:true,subtree:true});})();"#;
+if((now-opened<2500||swap.has(m.target))&&n.closest('.page-enter'))collect(n,out)})});play(out)}).observe(document.body,{childList:true,subtree:true});})();"#;
+
+/// Valores em R$ que sobem até o número (mola como o useSpring do TS: rigidez 120,
+/// amortecimento 24). Marcar com data-count="<número>". Mexe só no texto já existente
+/// e termina exatamente no texto que o Rust escreveu.
+pub const COUNT_JS: &str = r#"(function(){if(window.__fxCount)return;window.__fxCount=1;var r=document.documentElement;
+var fmt=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+function run(el,from){var to=parseFloat(el.dataset.count);var t=el.firstChild;if(isNaN(to)||!t||t.nodeType!==3||el.childNodes.length!==1)return;
+var fin=t.nodeValue,i=fin.indexOf('R$');if(i<0)return;var pre=fin.slice(0,i);
+if(r.classList.contains('low-end')||matchMedia('(prefers-reduced-motion: reduce)').matches||from===to)return;
+if(el.__raf)cancelAnimationFrame(el.__raf);var x=from,v=0,last=performance.now(),k=120,c=24;
+function tick(now){var dt=Math.min((now-last)/1000,0.05);last=now;var a=-k*(x-to)-c*v;v+=a*dt;x+=v*dt;
+if(Math.abs(x-to)<Math.max(0.01,Math.abs(to)*0.002)){t.nodeValue=fin;el.__raf=0;return}
+t.nodeValue=pre+fmt.format(Math.abs(x)).replace(/\u00a0/g,' ');el.__raf=requestAnimationFrame(tick)}
+el.__raf=requestAnimationFrame(tick)}
+new MutationObserver(function(ms){ms.forEach(function(m){
+if(m.type==='attributes'){var o=parseFloat(m.oldValue);run(m.target,isNaN(o)?0:o);return}
+m.addedNodes.forEach(function(n){if(!(n instanceof HTMLElement))return;(n.matches('[data-count]')?[n]:[]).concat([].slice.call(n.querySelectorAll('[data-count]'))).forEach(function(el){run(el,0)})})})
+}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-count'],attributeOldValue:true});})();"#;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
@@ -193,10 +214,21 @@ fn Item(to: Route, icon: &'static str, label: &'static str) -> Element {
 #[component]
 fn NavGroup(id: Group, label: &'static str, children: Element) -> Element {
     let cur = use_route::<Route>();
+    let here = group_of(&cur) == id;
+    let mut open = use_signal(|| here);
+    // Ao chegar numa página deste grupo (busca, link), ele abre
+    use_effect(use_reactive!(|here| if here { open.set(true); }));
+    let aria = format!("{} seção {label}", if open() { "Recolher" } else { "Expandir" });
     rsx! {
-        details { class: "nav-group", open: group_of(&cur) == id,
-            summary { span { class: "icon", aria_hidden: "true", "chevron_right" } "{label}" }
-            {children}
+        div { class: "nav-group",
+            button { r#type: "button", class: if here && !open() { "group-btn here" } else { "group-btn" },
+                aria_expanded: "{open()}", aria_label: "{aria}", onclick: move |_| open.toggle(),
+                span { class: "icon", aria_hidden: "true", "chevron_right" } "{label}"
+            }
+            // Altura animada (grid 0fr -> 1fr), como o AnimatePresence do TS
+            div { class: if open() { "group-items open" } else { "group-items" },
+                div { class: "group-inner", {children} }
+            }
         }
     }
 }
@@ -228,6 +260,7 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
     let page_key = cur.to_string();
     let role_label = |r: &str| if r == "owner" { "Dono" } else { "Funcionário" };
     let can_switch = m.stores.len() > 1;
+    let person_initial = m.person.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| initials(&m.store));
     let sub = format!("{} · {}", if m.store.is_empty() { "Minha loja" } else { &m.store }, role_label(&m.role));
     rsx! {
         div { class: if open() { "shell menu-open" } else { "shell" },
@@ -245,7 +278,7 @@ pub fn Shell(on_logout: EventHandler<()>) -> Element {
             div { class: "scrim", onclick: move |_| open.set(false) }
             aside { class: "sidebar", aria_label: "Menu",
                 button { class: "store-card", aria_haspopup: "dialog", onclick: move |_| account.set(true),
-                    if let Some(l) = &m.logo { img { class: "avatar", src: "{l}", alt: "" } } else { span { class: "avatar", "{initials(&m.store)}" } }
+                    span { class: "avatar", "{person_initial}" }
                     span { class: "who",
                         strong { if m.person.is_empty() { "Minha conta" } else { "{m.person}" } }
                         small { "{sub}" }
@@ -477,7 +510,11 @@ fn AccountSheet(me: Me, on_close: EventHandler<()>, on_saved: EventHandler<()>) 
     rsx! {
         div { class: "modal-scrim", onclick: move |_| if switching().is_none() { on_close.call(()) } }
         div { class: "card form sheet account-sheet", role: "dialog", aria_modal: "true", aria_label: "Sua conta",
-            h2 { "Sua conta" }
+            div { class: "sheet-head",
+                h2 { "Sua conta" }
+                button { r#type: "button", class: "round", aria_label: "Fechar", disabled: switching().is_some(), onclick: move |_| on_close.call(()),
+                    span { class: "icon", aria_hidden: "true", "close" } }
+            }
             form { class: "name-row", onsubmit: save_name,
                 crate::ui::Field { label: "Seu nome", value: name(), on_input: move |v| name.set(v) }
                 button { r#type: "submit", disabled: saving() || name().trim().is_empty() || name().trim() == me.person, if saving() { "Salvando…" } else { "Salvar" } }
@@ -507,10 +544,6 @@ fn AccountSheet(me: Me, on_close: EventHandler<()>, on_saved: EventHandler<()>) 
                 }
                 crate::ui::ErrorMsg { error: error() }
                 p { class: "muted", small { "Cada loja tem os próprios dados e equipe. Ao trocar, o app recarrega na loja escolhida." } }
-            }
-            div { class: "actions",
-                Link { class: "btn secondary", to: Route::SettingsPage {}, onclick: move |_| on_close.call(()), "Configurações" }
-                button { r#type: "button", class: "secondary", onclick: move |_| on_close.call(()), "Fechar" }
             }
         }
     }

@@ -180,11 +180,15 @@ fn Chart(points: Vec<Point>, liquid: bool, current: usize) -> Element {
                         stop { offset: "100%", stop_color: "var(--accent)", stop_opacity: "0" }
                     }
                 }
+                g { class: "chart-draw",
                 path { d: "{area}", fill: "url(#fx-area)" }
                 path { d: "{line}", fill: "none", stroke: "var(--accent)", stroke_width: "3", vector_effect: "non-scaling-stroke", stroke_linecap: "round" }
+                }
                 if let Some((x, y)) = cur {
+                    g { class: "chart-dot",
                     line { x1: "{x}", x2: "{x}", y1: "0", y2: "{h}", stroke: "var(--accent)", stroke_dasharray: "3 4", stroke_opacity: "0.5", vector_effect: "non-scaling-stroke" }
                     circle { cx: "{x}", cy: "{y}", r: "5", fill: "var(--accent)", stroke: "var(--card)", stroke_width: "2", vector_effect: "non-scaling-stroke" }
+                    }
                 }
             }
             figcaption { class: "chart-labels",
@@ -239,23 +243,23 @@ pub fn Dashboard() -> Element {
                                 div { class: "headline",
                                     div {
                                         span { class: if liquid() { "dot ok" } else { "dot" } } span { class: "muted", if liquid() { " Líquido" } else { " Receita bruta" } }
-                                        p { class: "big", "{money(headline)}" }
+                                        p { class: "big", "data-count": if !hide() { "{headline}" }, "{money(headline)}" }
                                     }
                                     div { class: "mini-stats",
-                                        div { small { if month_view() { "Semana atual" } else { "Hoje" } } strong { "{money(vals.get(current).copied().unwrap_or(0.0))}" } }
-                                        div { small { if month_view() { "Melhor semana" } else { "Melhor dia" } if let Some((l, _)) = &best { " · {l}" } } strong { "{money(best.as_ref().map(|b| b.1).unwrap_or(0.0))}" } }
+                                        div { small { if month_view() { "Semana atual" } else { "Hoje" } } strong { "data-count": if !hide() { "{vals.get(current).copied().unwrap_or(0.0)}" }, "{money(vals.get(current).copied().unwrap_or(0.0))}" } }
+                                        div { small { if month_view() { "Melhor semana" } else { "Melhor dia" } if let Some((l, _)) = &best { " · {l}" } } strong { "data-count": if !hide() { "{best.as_ref().map(|b| b.1).unwrap_or(0.0)}" }, "{money(best.as_ref().map(|b| b.1).unwrap_or(0.0))}" } }
                                     }
                                 }
-                                Chart { points: points.clone(), liquid: liquid(), current }
+                                Chart { key: "{month_view()}-{liquid()}", points: points.clone(), liquid: liquid(), current }
                                 div { class: "metric-row",
                                     button { class: if !liquid() { "metric on" } else { "metric" }, aria_pressed: "{!liquid()}", onclick: move |_| liquid.set(false),
-                                        small { span { class: "dot" } " Receita bruta" } strong { "{money(tot.revenue)}" } small { class: "muted", "Tudo que entrou" } }
+                                        small { span { class: "dot" } " Receita bruta" } strong { "data-count": if !hide() { "{tot.revenue}" }, "{money(tot.revenue)}" } small { class: "muted", "Tudo que entrou" } }
                                     Link { class: "metric", to: crate::Route::Financial {},
-                                        small { "Despesas" } strong { class: "out", "−{money(tot.expenses)}" } small { class: "muted", if tot.revenue > 0.0 { "{pct(tot.expenses)}% da receita" } else { "Saídas do período" } } }
+                                        small { "Despesas" } strong { class: "out", "data-count": if !hide() { "{tot.expenses}" }, "−{money(tot.expenses)}" } small { class: "muted", if tot.revenue > 0.0 { "{pct(tot.expenses)}% da receita" } else { "Saídas do período" } } }
                                     button { class: if liquid() { "metric on" } else { "metric" }, aria_pressed: "{liquid()}", onclick: move |_| liquid.set(true),
-                                        small { span { class: "dot ok" } " Líquido" } strong { class: "in", "{money(tot.revenue - tot.expenses)}" } small { class: "muted", "Receita − despesas" } }
+                                        small { span { class: "dot ok" } " Líquido" } strong { class: "in", "data-count": if !hide() { "{tot.revenue - tot.expenses}" }, "{money(tot.revenue - tot.expenses)}" } small { class: "muted", "Receita − despesas" } }
                                     Link { class: "metric", to: crate::Route::Financial {},
-                                        small { "Lucro estimado" } strong { "{money(tot.profit)}" } small { class: "muted", if tot.revenue > 0.0 { "Margem de {pct(tot.profit)}%" } else { "Após custos" } } }
+                                        small { "Lucro estimado" } strong { "data-count": if !hide() { "{tot.profit}" }, "{money(tot.profit)}" } small { class: "muted", if tot.revenue > 0.0 { "Margem de {pct(tot.profit)}%" } else { "Após custos" } } }
                                 }
                             }
                             div { class: "side",

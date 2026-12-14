@@ -516,12 +516,12 @@ button:active:not(:disabled), a.btn:active, .chip:active, .quick-btn:active, .ti
 .nav-item:active { scale: .98; }
 /* Ícones: contorno → preenchido ao ativar, com um pulo leve */
 .icon { transition: font-variation-settings .3s var(--ease-std), scale .2s var(--ease-std), rotate .3s var(--ease-std), color .2s; }
-.nav-item.active .icon, .chip.active .icon, .tick.done .icon, .check-grid li.on .icon { animation: icon-pop .4s var(--ease-dec); }
-.nav-item:hover .icon, .quick-btn:hover .icon, .round:hover .icon { font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24; }
+.chip.active .icon, .tick.done .icon, .check-grid li.on .icon { animation: icon-pop .4s var(--ease-dec); }
+.quick-btn:hover .icon, .round:hover .icon { font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24; }
 button:active:not(:disabled) .icon, .nav-item:active .icon { scale: .85; }
 @keyframes icon-pop { 0% { scale: .7; } 60% { scale: 1.12; } 100% { scale: 1; } }
 /* Barra inferior: a pílula do item ativo se abre do centro */
-@media (max-width: 900px) { .bottom-nav .nav-item.active .icon { animation: pill-in .35s var(--ease-dec), icon-pop .4s var(--ease-dec); } }
+@media (max-width: 900px) { .bottom-nav .nav-item.active .icon { animation: pill-in .35s var(--ease-dec); } }
 @keyframes pill-in { from { clip-path: inset(0 35% round 999px); } to { clip-path: inset(0 0 round 999px); } }
 /* Interruptor: polegar desliza com a curva padrão e cresce ao pressionar */
 .switch, .switch span { transition: background-color .25s var(--ease-std), transform .3s var(--ease-std), scale .2s var(--ease-std); }
@@ -857,3 +857,30 @@ body { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 
 /* Componente Loading */
 .loading-sk { display: grid; gap: 12px; }
 .skeleton.short { min-height: 72px; }
+
+/* Menu lateral, como no TS: grupos com altura animada, pill que abre do centro, ícone pula só no clique */
+.nav-group .group-btn { display: flex; align-items: center; gap: 6px; width: 100%; padding: 10px 8px; min-height: 0; border: 0; border-radius: 12px; background: none; font: inherit; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); cursor: pointer; text-align: left; }
+.nav-group .group-btn:hover { background: var(--md-sys-color-surface-container); }
+.nav-group .group-btn.here { color: var(--accent); }
+.nav-group .group-btn .icon { font-size: 18px; transition: transform .2s var(--ease-std); }
+.nav-group .group-btn[aria-expanded=true] .icon { transform: rotate(90deg); }
+.group-items { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s var(--ease-std), opacity .2s var(--ease-std); }
+.group-items.open { grid-template-rows: 1fr; opacity: 1; }
+.group-inner { min-height: 0; overflow: hidden; display: grid; gap: 2px; }
+/* Fechado: fora do Tab e do leitor de tela, depois que a animação termina */
+.group-items:not(.open) .group-inner { visibility: hidden; transition: visibility 0s .25s; }
+.sidebar .nav-item { position: relative; isolation: isolate; }
+.sidebar .nav-item.active { background: none; color: var(--md-sys-color-on-secondary-container); }
+.sidebar .nav-item::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 12px; background: var(--md-sys-color-secondary-container); opacity: 0; clip-path: inset(0 40% round 12px); transition: opacity .25s var(--ease-std), clip-path .25s var(--ease-std); }
+.sidebar .nav-item.active::before { opacity: 1; clip-path: inset(0 0 round 12px); }
+.nav-item .icon.pop { animation: icon-pop .4s var(--ease-dec); }
+.account-sheet .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+@media (prefers-reduced-motion: reduce) { .group-items, .sidebar .nav-item::before, .nav-group .group-btn .icon { transition: none; } .nav-item .icon.pop { animation: none; } }
+
+/* Gráfico do faturamento: desenha da esquerda para a direita (500ms ease-out, como o Recharts do TS) */
+@keyframes chart-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes chart-dot { from { opacity: 0; } to { opacity: 1; } }
+.chart-draw { animation: chart-draw 500ms ease-out both; }
+.chart-dot { animation: chart-dot 200ms ease-out 450ms both; }
+.low-end .chart-draw, .low-end .chart-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .chart-draw, .chart-dot { animation: none; } }
