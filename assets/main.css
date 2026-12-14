@@ -918,3 +918,14 @@ body { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 
 .in-cart { animation: reveal-in .3s cubic-bezier(0.05, 0.7, 0.1, 1) both; }
 .bump { display: inline-block; animation: icon-pop .35s var(--ease-dec); }
 .low-end .cart .item-row, .low-end .in-cart, .low-end .bump { animation: none; }
+
+/* Mesa: card arrastado, coluna de destino, contador, Reprovado abrindo */
+.column { transition: border-color .2s var(--ease-std), background-color .2s var(--ease-std); }
+.column.collapsed { animation: fade-in .25s linear; }
+.board > section.column { animation: reveal-in .3s cubic-bezier(0.05, 0.7, 0.1, 1) backwards; }
+.board-card { transition: translate .2s var(--ease-std), box-shadow .2s var(--ease-std), opacity .2s, scale .2s var(--ease-std); }
+.board-card:hover { translate: 0 -2px; box-shadow: 0 6px 18px rgb(0 0 0 / .18); }
+.board-card.dragging { opacity: .45; scale: .97; }
+/* Durante o arraste nada anima (como o mesa-anim do TS) */
+.board.is-dragging *, .board.is-dragging { animation: none !important; }
+.low-end .board-card:hover { translate: none; box-shadow: none; }

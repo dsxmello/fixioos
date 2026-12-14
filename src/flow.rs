@@ -370,7 +370,7 @@ pub fn Board() -> Element {
                                 }
                             }
                         }
-                        div { class: "board",
+                        div { class: if dragging.read().is_some() { "board is-dragging" } else { "board" },
                             for col in BOARD.iter().copied().chain(["Reprovado"]) {
                                 if col == "Reprovado" && !show_rejected() {
                                     button { key: "{col}", r#type: "button", class: "column collapsed", title: "Expandir coluna Reprovado", aria_label: "Expandir coluna Reprovado ({rejected})",
@@ -396,7 +396,7 @@ pub fn Board() -> Element {
                                                 span { class: "dot {dot}" }
                                                 span { class: "icon", aria_hidden: "true", "{icon}" }
                                                 h2 { "{col}" }
-                                                span { class: "count", "{cards.len()}" }
+                                                for n in std::iter::once(cards.len()) { span { key: "{n}", class: "count bump", "{n}" } }
                                                 if col == "Reprovado" {
                                                     button { r#type: "button", class: "round", title: "Recolher coluna", aria_label: "Recolher coluna", onclick: move |_| show_rejected.set(false),
                                                         span { class: "icon", aria_hidden: "true", "close_fullscreen" } }
@@ -408,9 +408,9 @@ pub fn Board() -> Element {
                                                     let age = age_days(&os.created_at, &today);
                                                     let age_class = if matches!(col, "Entregue" | "Reprovado") { "" } else if age >= 7 { "age-red" } else if age >= 3 { "age-yellow" } else { "" };
                                                     rsx! {
-                                                        div { key: "{os.id}", class: "card board-card {age_class}", draggable: "true",
+                                                        div { key: "{os.id}", class: if dragging.read().as_deref() == Some(os.id.as_str()) { "card board-card dragging {age_class}" } else { "card board-card {age_class}" }, draggable: "true",
                                                             ondragstart: { let id = os.id.clone(); move |_| dragging.set(Some(id.clone())) },
-                                                            ondragend: move |_| over.set(None),
+                                                            ondragend: move |_| { over.set(None); dragging.set(None); },
                                                             div { class: "between",
                                                                 span { class: "os-num", "#{os.os_number.unwrap_or_default()}" }
                                                                 if !age_class.is_empty() { span { class: "age-pill", "{age}d" } }
