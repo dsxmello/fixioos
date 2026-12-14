@@ -69,7 +69,19 @@ pub fn ErrorMsg(error: Option<String>) -> Element {
 
 /// Aceita "12,50" e "12.50"; inválido ou negativo vira 0.
 pub fn parse_money(s: &str) -> f64 {
-    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
+    let t = s.trim().trim_start_matches("R$").trim();
+    // "1.200,50" (pt-BR): o ponto é milhar quando há vírgula
+    let t = if t.contains(',') { t.replace('.', "").replace(',', ".") } else { t.to_string() };
+    t.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
+}
+
+#[cfg(test)]
+#[test]
+fn dinheiro_br() {
+    assert_eq!(parse_money("1.200,50"), 1200.5);
+    assert_eq!(parse_money("R$ 69,90"), 69.9);
+    assert_eq!(parse_money("12.5"), 12.5);
+    assert_eq!(parse_money("abc"), 0.0);
 }
 
 /// Texto opcional para input.
@@ -343,5 +355,93 @@ mod loading_tests {
             html.matches("card skeleton").count()
         };
         assert_eq!((count(false), count(true)), (2, 1));
+    }
+}
+
+/// Tom do diálogo de confirmação (ícone e cor do botão), como o ConfirmDialog do TS.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tone {
+    Danger,
+    Warning,
+}
+
+#[derive(Clone)]
+struct Ask {
+    title: String,
+    text: String,
+    label: String,
+    tone: Tone,
+    on_ok: std::rc::Rc<std::cell::RefCell<dyn FnMut()>>,
+}
+
+/// Pede confirmação no diálogo padrão do app (nunca o `confirm()` do navegador).
+#[derive(Clone, Copy)]
+pub struct Confirm(Signal<Option<Ask>>);
+
+impl Confirm {
+    pub fn ask(mut self, title: impl Into<String>, text: impl Into<String>, label: impl Into<String>, tone: Tone, on_ok: impl FnMut() + 'static) {
+        self.0.set(Some(Ask { title: title.into(), text: text.into(), label: label.into(), tone, on_ok: std::rc::Rc::new(std::cell::RefCell::new(on_ok)) }));
+    }
+
+    /// Exclusão: tom vermelho e botão "Excluir".
+    pub fn delete(self, title: impl Into<String>, text: impl Into<String>, on_ok: impl FnMut() + 'static) {
+        self.ask(title, text, "Excluir", Tone::Danger, on_ok);
+    }
+}
+
+pub fn use_confirm() -> Confirm {
+    use_context::<Confirm>()
+}
+
+/// Mostra o diálogo pedido por `use_confirm()`. Fica uma vez em volta do app.
+#[component]
+pub fn ConfirmHost(children: Element) -> Element {
+    let mut state = use_context_provider(|| Confirm(Signal::new(None))).0;
+    let ask = state.read().clone();
+    rsx! {
+        {children}
+        if let Some(a) = ask {
+            {
+                let (icon, tone) = match a.tone { Tone::Danger => ("delete", "danger"), Tone::Warning => ("warning", "warning") };
+                let danger = a.tone == Tone::Danger;
+                rsx! {
+                    div { class: "modal-scrim", onclick: move |_| state.set(None) }
+                    div { class: "card sheet confirm", role: "alertdialog", aria_modal: "true", aria_label: "{a.title}",
+                        span { class: "confirm-icon {tone}", aria_hidden: "true", span { class: "icon", "{icon}" } }
+                        h2 { "{a.title}" }
+                        if !a.text.is_empty() { p { class: "muted small", "{a.text}" } }
+                        div { class: "confirm-actions",
+                            // Ação destrutiva: o foco começa no Cancelar
+                            button { r#type: "button", class: "confirm-cancel", autofocus: danger, onclick: move |_| state.set(None), "Cancelar" }
+                            button { r#type: "button", class: "confirm-ok {tone}", autofocus: !danger,
+                                onclick: move |_| { state.set(None); (a.on_ok.borrow_mut())(); }, "{a.label}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Abas do Catálogo (Serviços | Películas), como no TS.
+#[component]
+pub fn CatalogTabs(films: bool) -> Element {
+    rsx! {
+        nav { class: "chips", aria_label: "Catálogo",
+            Link { class: if films { "chip" } else { "chip active" }, to: crate::Route::Services {}, "Serviços" }
+            Link { class: if films { "chip active" } else { "chip" }, to: crate::Route::Films {}, "Películas" }
+        }
+    }
+}
+
+/// Tela de link público inválido (acompanhamento, contrato, fotos).
+#[component]
+pub fn InvalidLink(text: String) -> Element {
+    rsx! {
+        section { class: "card empty-state invalid-link",
+            span { class: "icon tile big", aria_hidden: "true", "error" }
+            h1 { "Link inválido" }
+            p { "{text}" }
+        }
     }
 }
