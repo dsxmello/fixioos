@@ -170,7 +170,15 @@ var g=n.cloneNode(true);g.classList.add('leaving');g.setAttribute('aria-hidden',
 var src=n.querySelectorAll('input,textarea,select'),dst=g.querySelectorAll('input,textarea,select');for(var i=0;i<src.length;i++)if(dst[i])dst[i].value=src[i].value;
 g.querySelectorAll('[id]').forEach(function(x){x.removeAttribute('id')});
 document.body.appendChild(g);var done=function(){g.remove()};g.addEventListener('animationend',done);setTimeout(done,400)})})
-}).observe(document.body,{childList:true,subtree:true});})();"#;
+}).observe(document.body,{childList:true,subtree:true});
+// Esc fecha a janela de cima (igual clicar fora); a Pesquisa e as fotos tratam o próprio Esc
+document.addEventListener('keydown',function(e){if(e.key!=='Escape'||e.defaultPrevented)return;
+var s=[].slice.call(document.querySelectorAll('.modal-scrim:not(.leaving)'));var top=s[s.length-1];if(!top||document.querySelector('.search-modal:not(.leaving),.viewer'))return;
+e.preventDefault();top.click()});
+// Ao abrir uma janela, o cursor vai para o primeiro campo (só com mouse, para não abrir o teclado do celular)
+new MutationObserver(function(ms){if(!matchMedia('(pointer: fine)').matches)return;ms.forEach(function(m){m.addedNodes.forEach(function(n){
+if(n instanceof HTMLElement&&n.matches('.sheet:not(.leaving)')&&!n.contains(document.activeElement)){var f=n.querySelector('[autofocus],input:not([type=hidden]):not([disabled]),textarea,select');if(f)f.focus({preventScroll:true})}})})}).observe(document.body,{childList:true,subtree:true});
+})();"#;
 
 /// Valores em R$ que sobem até o número (mola como o useSpring do TS: rigidez 120,
 /// amortecimento 24). Marcar com data-count="<número>". Mexe só no texto já existente
