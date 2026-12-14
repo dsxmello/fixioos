@@ -7,6 +7,8 @@ mod cash;
 mod contacts;
 mod contracts;
 mod dashboard;
+#[cfg(feature = "server")]
+mod demo;
 mod financial;
 mod flow;
 mod import;
@@ -261,7 +263,7 @@ fn App() -> Element {
         document::Link { rel: "manifest", href: "/manifest.webmanifest" }
         document::Link { rel: "icon", r#type: "image/svg+xml", href: ICON_SVG }
         document::Link { rel: "apple-touch-icon", href: ICON_APPLE }
-        Router::<Route> {}
+        ui::ConfirmHost { Router::<Route> {} }
     }
 }
 
@@ -298,6 +300,15 @@ fn Login() -> Element {
             Ok(()) => info.set(Some("Se o e-mail estiver cadastrado, enviamos o link de recuperação.".into())),
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
+    };
+
+    let demo = move |_| async move {
+        busy.set(true);
+        match api::login_demo().await {
+            Ok(()) => { nav.push(Route::Dashboard {}); }
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+        }
+        busy.set(false);
     };
 
     let mut show = use_signal(|| false);
@@ -337,6 +348,7 @@ fn Login() -> Element {
                     }
                     "Entrar com Google"
                 }
+                button { r#type: "button", class: "google", disabled: busy(), onclick: demo, "Ver demonstração (sem cadastro)" }
                 p { class: "muted center small", Link { to: Route::Home {}, "Conheça o FixioOS" } }
             }
         }

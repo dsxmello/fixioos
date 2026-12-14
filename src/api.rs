@@ -20,6 +20,14 @@ pub(crate) mod sb {
 
     /// Requisição ao Supabase. Sem token = chave anônima (só para o login).
     pub fn req(method: Method, path: &str, token: Option<&str>) -> Result<RequestBuilder, ServerFnError> {
+        // Sessão demo: respondida em memória por `send` (ver crate::demo)
+        // Páginas públicas da OS (acompanhamento/aprovação) abertas por quem está no demo
+        let public_demo = token.is_none()
+            && (crate::demo::PUBLIC_RPCS.iter().any(|r| path == format!("/rest/v1/rpc/{r}")) || (method == Method::GET && path == "/rest/v1/showcase_items"));
+        let demo = token.and_then(crate::demo::sid).map(str::to_string).or_else(|| public_demo.then(super::session::demo_sid).flatten());
+        if let Some(sid) = demo {
+            return Ok(HTTP.request(method, format!("http://{}{path}", crate::demo::HOST)).header("x-demo", sid));
+        }
         let url = std::env::var("SUPABASE_URL").map_err(|_| fail("Servidor sem SUPABASE_URL"))?;
         let key = std::env::var("SUPABASE_ANON_KEY").map_err(|_| fail("Servidor sem SUPABASE_ANON_KEY"))?;
         Ok(HTTP
@@ -31,6 +39,9 @@ pub(crate) mod sb {
     /// Requisição com a service_role (só para o que o Supabase exige: criar login, trocar senha).
     /// Nunca usar para ler/gravar dados da loja: isso ignoraria o RLS.
     pub fn admin_req(method: Method, path: &str) -> Result<RequestBuilder, ServerFnError> {
+        if super::session::is_demo() {
+            return Err(fail(crate::demo::BLOCKED));
+        }
         let url = std::env::var("SUPABASE_URL").map_err(|_| fail("Servidor sem SUPABASE_URL"))?;
         let key = std::env::var("SUPABASE_SERVICE_ROLE_KEY")
             .ok()
@@ -40,17 +51,36 @@ pub(crate) mod sb {
     }
 
     pub async fn send(rb: RequestBuilder) -> Result<Response, ServerFnError> {
-        let res = rb.send().await.map_err(|_| fail("Falha ao conectar no servidor."))?;
+        let (client, request) = rb.build_split();
+        let request = request.map_err(|_| fail("Falha ao conectar no servidor."))?;
+        let res = if request.url().host_str() == Some(crate::demo::HOST) {
+            let body = request.body().and_then(|b| b.as_bytes()).unwrap_or_default();
+            let (status, text) = crate::demo::handle(request.method().as_str(), request.url(), request.headers(), body);
+            let http_res = dioxus::fullstack::http::Response::builder()
+                .status(status)
+                .header("content-type", "application/json")
+                .body(text)
+                .map_err(|_| fail("Falha ao conectar no servidor."))?;
+            Response::from(http_res)
+        } else {
+            client.execute(request).await.map_err(|_| fail("Falha ao conectar no servidor."))?
+        };
         if res.status().is_success() {
             return Ok(res);
         }
         let status = res.status().as_u16();
+        let path = res.url().path().to_string();
         let body = res.text().await.unwrap_or_default();
+        // O cliente só vê a mensagem segura; o motivo real fica no log do servidor.
+        eprintln!("supabase {status} {path}: {}", body.chars().take(500).collect::<String>());
         Err(fail(error_message(status, &body)))
     }
 
     pub async fn json<T: DeserializeOwned>(rb: RequestBuilder) -> Result<T, ServerFnError> {
-        send(rb).await?.json().await.map_err(|_| fail("Resposta inválida do servidor."))
+        send(rb).await?.json().await.map_err(|e| {
+            eprintln!("supabase resposta inválida: {e}");
+            fail("Resposta inválida do servidor.")
+        })
     }
 
     /// Loja (tenant) do login atual: é o user_id gravado nas tabelas da loja.
@@ -180,12 +210,31 @@ pub(crate) mod session {
 
     /// Id do usuário (claim `sub`) do token já validado pelo Supabase.
     pub fn jwt_sub(jwt: &str) -> Option<String> {
+        if let Some(sid) = crate::demo::sid(jwt) {
+            return Some(sid.to_string());
+        }
         #[derive(serde::Deserialize)]
         struct Claims {
             sub: String,
         }
         let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(jwt.split('.').nth(1)?).ok()?;
         serde_json::from_slice::<Claims>(&payload).ok().map(|c| c.sub).filter(|s| super::sb::is_uuid(s))
+    }
+
+    /// A requisição atual é de uma sessão demo (cookie com token "demo.<id>").
+    pub fn is_demo() -> bool {
+        FullstackContext::current().is_some_and(|ctx| {
+            let parts = ctx.parts_mut();
+            parts.headers.get(http::header::COOKIE).and_then(|h| h.to_str().ok()).and_then(parse_cookie).is_some_and(|v| v.starts_with("demo."))
+        })
+    }
+
+    /// Id da sessão demo do cookie desta requisição, se houver.
+    pub fn demo_sid() -> Option<String> {
+        let ctx = FullstackContext::current()?;
+        let parts = ctx.parts_mut();
+        let raw = parse_cookie(parts.headers.get(http::header::COOKIE)?.to_str().ok()?)?;
+        crate::demo::sid(raw.split('|').next()?).map(str::to_string)
     }
 
     /// Grava (Some) ou apaga (None) o cookie da sessão na resposta.
@@ -221,6 +270,9 @@ pub(crate) mod session {
             })
             .ok_or_else(|| fail(EXPIRED))?;
         let (access, refresh_token) = raw.split_once('|').ok_or_else(|| fail(EXPIRED))?;
+        if let Some(sid) = crate::demo::sid(access) {
+            return if crate::demo::alive(sid) { Ok(access.to_string()) } else { Err(fail(EXPIRED)) };
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -382,6 +434,14 @@ pub async fn login(email: String, password: String) -> Result<(), ServerFnError>
     }
     let tokens: Tokens = res.json().await.map_err(|_| fail("Resposta inválida do servidor."))?;
     write(Some(&tokens));
+    Ok(())
+}
+
+/// Entra numa loja de demonstração (dados de exemplo só em memória, somem em 2 h sem uso).
+#[server]
+pub async fn login_demo() -> Result<(), ServerFnError> {
+    let token = crate::demo::create().ok_or_else(|| fail("Demonstração lotada agora. Tente de novo em alguns minutos."))?;
+    write(Some(&Tokens { access_token: token, refresh_token: "demo".into() }));
     Ok(())
 }
 
