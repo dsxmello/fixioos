@@ -912,3 +912,9 @@ body { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes sheet-out { to { opacity: 0; scale: .95; } }
 @keyframes sheet-down { to { translate: 0 100%; } }
+
+/* PDV: item entra no carrinho, etiqueta "No Carrinho" surge, quantidade pula */
+.cart .item-row { animation: item-in .3s var(--ease-dec) backwards; }
+.in-cart { animation: reveal-in .3s cubic-bezier(0.05, 0.7, 0.1, 1) both; }
+.bump { display: inline-block; animation: icon-pop .35s var(--ease-dec); }
+.low-end .cart .item-row, .low-end .in-cart, .low-end .bump { animation: none; }

@@ -350,7 +350,8 @@ pub fn Pdv() -> Element {
                                                             button { r#type: "button", aria_label: "Diminuir quantidade no carrinho",
                                                                 onclick: move |_| { let mut w = cart.write(); if w[i].quantity > 1 { w[i].quantity -= 1 } else { w.remove(i); } },
                                                                 span { class: "icon", "remove" } }
-                                                            strong { "{qty}" }
+                                                            // Chave pela quantidade: o número "pula" a cada mudança
+                                                            for q in std::iter::once(qty) { strong { key: "{q}", class: "bump", "{q}" } }
                                                             button { r#type: "button", aria_label: "Aumentar quantidade no carrinho", onclick: move |_| cart.write()[i].quantity += 1,
                                                                 span { class: "icon", "add" } }
                                                         }
@@ -381,7 +382,7 @@ pub fn Pdv() -> Element {
                         div { class: "qty",
                             button { r#type: "button", class: "secondary", aria_label: "Menos",
                                 onclick: move |_| { let mut w = cart.write(); if w[i].quantity > 1 { w[i].quantity -= 1 } else { w.remove(i); } }, "−" }
-                            span { "{c.quantity}" }
+                            for q in std::iter::once(c.quantity) { span { key: "{q}", class: "bump", "{q}" } }
                             button { r#type: "button", class: "secondary", aria_label: "Mais", onclick: move |_| cart.write()[i].quantity += 1, "+" }
                         }
                         span { "{brl(c.price * c.quantity as f64)}" }
@@ -416,7 +417,7 @@ pub fn Pdv() -> Element {
                         }
                     }
                 }
-                p { class: "total", "Total: {brl(total())}" }
+                p { class: "total", "data-count": "{total()}", "Total: {brl(total())}" }
                 if payable() != total() { p { class: "total", "A pagar: {brl(payable())}" } }
                 match fees {
                     None => rsx! {},

@@ -86,18 +86,18 @@ pub fn CashPanel() -> Element {
                         div {
                             p { class: "live", span { class: "pulse" } "Caixa aberto desde {date_br(&flow.date)}" }
                             small { class: "cap", "Na gaveta agora" }
-                            strong { class: "drawer-cash", "{brl(exp[0])}" }
+                            strong { class: "drawer-cash", "data-count": "{exp[0]}", "{brl(exp[0])}" }
                             small { class: "muted", "Fundo {brl(initial)}" if wd > 0.0 { " · sangrias {brl(wd)}" } if dep > 0.0 { " · suprimentos {brl(dep)}" } }
                         }
                         div { class: "drawer-sales",
                             small { class: "cap", "Vendas" }
-                            strong { "{brl(sales_total)}" }
+                            strong { "data-count": "{sales_total}", "{brl(sales_total)}" }
                             small { class: "muted", "{sales.len()} lançamento(s)" }
                         }
                     }
                     div { class: "drawer-methods",
                         for (l, v) in [("Pix", exp[1]), ("Débito", exp[2]), ("Crédito", exp[3])] {
-                            div { key: "{l}", small { class: "cap", "{l}" } b { "{brl(v)}" } }
+                            div { key: "{l}", small { class: "cap", "{l}" } b { "data-count": "{v}", "{brl(v)}" } }
                         }
                     }
                     div { class: "drawer-actions",
@@ -116,22 +116,22 @@ pub fn CashPanel() -> Element {
                 div { class: "fin-cards",
                     div { class: "card fin-main",
                         small { class: "cap", "Saldo em Caixa" }
-                        strong { "{brl(initial + net)}" }
+                        strong { "data-count": "{initial + net}", "{brl(initial + net)}" }
                         small { class: "muted", "Fundo Inicial ({brl(initial)}) + Líquido" }
                     }
                     div { class: "card fin-card",
                         div { class: "fin-label", span { class: "icon tile ok", aria_hidden: "true", "payments" } small { class: "cap", "Faturamento Bruto" } }
-                        strong { class: "pos", "{brl(gross)}" }
+                        strong { class: "pos", "data-count": "{gross}", "{brl(gross)}" }
                         small { class: "muted", "Total de Entradas no Turno" }
                     }
                     div { class: "card fin-card",
                         div { class: "fin-label", span { class: "icon tile", aria_hidden: "true", "account_balance_wallet" } small { class: "cap", "Faturamento Líquido" } }
-                        strong { "{brl(net)}" }
+                        strong { "data-count": "{net}", "{brl(net)}" }
                         small { class: "muted", "{margin}% margem" }
                     }
                     div { class: "card fin-card",
                         div { class: "fin-label", span { class: "icon tile bad", aria_hidden: "true", "trending_down" } small { class: "cap", "Saídas" } }
-                        strong { class: "neg", "{brl(out)}" }
+                        strong { class: "neg", "data-count": "{out}", "{brl(out)}" }
                         small { class: "muted", "Despesas, sangrias e pagamentos" }
                     }
                 }
