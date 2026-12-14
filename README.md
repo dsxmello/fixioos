@@ -1,7 +1,25 @@
-# fixioOS em Rust
+# fixioOS
 
-Reescrita do fixioOS com [Dioxus 0.7](https://dioxuslabs.com) (fullstack): um só código Rust gera o app **web** (WebAssembly), o app **desktop** (Windows/Linux) e o **servidor** (Axum).
-O banco continua sendo o Postgres do Supabase; o servidor acessa o PostgREST com o token do usuário, então as políticas RLS seguem valendo.
+Sistema de gestão para assistências técnicas de celulares e eletrônicos: ordens de serviço, orçamentos com aprovação pelo cliente, caixa e PDV, estoque, encomendas de peças, contratos, agenda e uma loja online pública para cada assistência.
+
+Escrito em Rust com [Dioxus 0.7](https://dioxuslabs.com) (fullstack): um só código gera o app **web** (WebAssembly), o app **desktop** (Windows/Linux) e o **servidor** (Axum). Os dados ficam no Postgres do [Supabase](https://supabase.com).
+
+## Funcionalidades
+
+- **Atendimento:** ordens de serviço com checklist, senha do aparelho, fotos e histórico; orçamentos enviados por WhatsApp e aprovados pelo cliente num link público; mesa de reparo em colunas; agenda; contratos de venda com formulário e assinatura do cliente pelo link.
+- **Vendas:** PDV com leitor de código de barras e cashback; abertura, conferência e fechamento de caixa; vitrine e loja online com pedidos de orçamento.
+- **Cadastros:** clientes, fornecedores, estoque, catálogo de serviços por linha e modelo, películas compatíveis.
+- **Gestão:** financeiro (movimentações, despesas fixas, relatórios por período, histórico de caixas), encomendas de peças com pagamento ao fornecedor, equipe, assistente com IA.
+- **Avisos:** lembretes automáticos (OS pronta e não retirada, orçamento sem resposta) e notificações push.
+
+## Arquitetura
+
+```
+Navegador / Desktop ──► Servidor Rust (Axum, funções de servidor do Dioxus) ──► Supabase (Postgres + Auth)
+                         └─ sessão em cookie HttpOnly; chaves só no servidor
+```
+
+O servidor consulta o PostgREST com o token do próprio usuário, então as políticas RLS do banco continuam valendo. Páginas públicas (acompanhamento da OS, contrato, loja) usam funções SQL `SECURITY DEFINER` que devolvem só o que o cliente pode ver.
 
 ## Requisitos
 
@@ -87,23 +105,13 @@ Estilos em `assets/main.css` e tokens de cor do Material 3 em `assets/theme.css`
 
 Segue o Material 3, como a versão publicada: tema claro e escuro com várias cores, transições de página, entrada em cascata dos cartões, onda de toque e diálogos com animação de entrada e saída. Há um modo de desempenho que reduz as animações em aparelhos mais fracos, e `prefers-reduced-motion` é respeitado.
 
-## Status da migração
+## Banco de dados
 
-- [x] Login (e-mail/senha e Google), recuperação de senha, sessão segura e modo demonstração
-- [x] Visão geral do dia
-- [x] Ordens de serviço: lista, nova OS, detalhe, histórico, status, edição, re-orçamento, entrega com pagamento, impressão e link de acompanhamento
-- [x] Acompanhamento público e aprovação do orçamento pelo cliente
-- [x] Orçamentos com envio por WhatsApp, mesa de reparo e encomendas de peças com pedido ao fornecedor e pagamento
-- [x] Caixa (abrir, conferir, fechar) e PDV com cashback
-- [x] Financeiro: movimentações, despesas fixas, relatórios por período e histórico de caixas
-- [x] Clientes, fornecedores, estoque, catálogo de serviços e películas
-- [x] Avisos e agenda
-- [x] Configurações: dados da loja, cashback, taxas da maquininha, equipe e troca de loja
-- [x] Contratos: cadastro, documento, assinatura, pagamento/nota/entrega, formulário e assinatura do cliente pelo link
-- [x] Loja online: página pública, produtos, serviços, pedido de orçamento, vitrine e pedidos do site
-- [x] Fotos da OS (no app e pelo celular via link)
-- [x] Notificações push e rotina de avisos (a cada 30 min, no próprio servidor)
-- [x] IA (Gemini): OS por texto ou voz, assistente, análise de estoque
-- [x] Primeiro acesso, painel administrativo
+O esquema fica em [`supabase/migrations/`](supabase/migrations/): tabelas, políticas RLS por loja, índices e as funções SQL com as regras de negócio sensíveis (transições de status da OS, caixa, pagamento a fornecedor, páginas públicas). Aplique os arquivos em ordem num projeto Supabase novo, pelo SQL Editor ou com a CLI:
 
-O sistema é gratuito: não há cobrança. Aplique a migration `0023_free_access` no banco para que nenhuma loja seja bloqueada.
+```sh
+supabase link --project-ref <seu-projeto>
+supabase db push
+```
+
+A migration `0023_free_access` libera o acesso de todas as lojas (o sistema não tem cobrança).
