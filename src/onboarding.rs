@@ -121,23 +121,42 @@ pub fn Films() -> Element {
     brands.dedup();
     let found = search_films(&all, &q(), &brand());
     rsx! {
-        main { class: "page narrow",
-            h1 { "Películas compatíveis" }
-            div { class: "row",
-                Field { label: "Buscar modelo", value: q(), on_input: move |v| q.set(v) }
-                label { "Marca"
-                    select { value: brand(), onchange: move |e| brand.set(e.value()),
-                        option { value: "", "Todas" }
-                        for b in brands.iter() { option { value: "{b}", "{b}" } }
-                    }
+        main { class: "page",
+            header { class: "page-head",
+                div { h1 { "Catálogo" } p { class: "muted sub", "Compatibilidade de películas entre modelos." } }
+            }
+            crate::ui::CatalogTabs { films: true }
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Marcas",
+                button { role: "tab", aria_selected: brand().is_empty(), class: if brand().is_empty() { "chip active" } else { "chip" }, onclick: move |_| brand.set(String::new()), "Todas" }
+                for b in brands.iter().cloned() {
+                    button { key: "{b}", role: "tab", aria_selected: brand() == b, class: if brand() == b { "chip active" } else { "chip" },
+                        onclick: { let b = b.clone(); move |_| brand.set(b.clone()) }, "{b}" }
                 }
             }
-            p { class: "muted", "{found.len()} modelo(s)" }
-            ul { class: "tx-list",
-                for f in found.iter() {
-                    li { key: "{f.marca}{f.modelo}",
-                        span { strong { "{f.modelo}" } br {} small { class: "muted", "Serve a película de: {f.compat}" } }
-                        span { class: "badge", "{f.marca}" }
+            div { class: "searchbar",
+                span { class: "icon", aria_hidden: "true", "search" }
+                input { r#type: "search", placeholder: "Buscar modelo (ex.: iPhone 11, A32)…", aria_label: "Buscar modelo", value: q, oninput: move |e| q.set(e.value()) }
+            }
+            p { class: "muted small list-count", "{found.len()} modelo(s)" }
+            if found.is_empty() {
+                div { class: "empty-state card",
+                    span { class: "icon", aria_hidden: "true", "search" }
+                    h3 { "Nenhum modelo encontrado" }
+                    p { "Tente outro nome ou escolha outra marca." }
+                }
+            } else {
+                div { class: "card flush film-list",
+                    div { class: "film-row film-head", aria_hidden: "true", span { "Marca / modelo referência" } span { "Modelos compatíveis" } }
+                    for f in found.iter() {
+                        div { key: "{f.marca}{f.modelo}", class: "film-row",
+                            div { class: "film-model",
+                                span { class: "icon tile", aria_hidden: "true", "smartphone" }
+                                div { small { "{f.marca}" } strong { "{f.marca} {f.modelo}" } }
+                            }
+                            div { class: "film-compat",
+                                for c in f.compat.split(',').map(str::trim).filter(|c| !c.is_empty()) { span { key: "{c}", class: "mini-chip", "{c}" } }
+                            }
+                        }
                     }
                 }
             }

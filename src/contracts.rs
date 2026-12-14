@@ -280,7 +280,9 @@ pub async fn save_contract(id: Option<String>, f: ContractFields, send_form: boo
             struct Id {
                 id: String,
             }
-            Ok(db.insert::<Id>("contracts", &body).await?.id)
+            // O PostgREST devolve a lista das linhas criadas
+            let created: Vec<Id> = db.insert("contracts", &body).await?;
+            created.into_iter().next().map(|r| r.id).ok_or_else(|| fail("Resposta inválida do servidor."))
         }
     }
 }
@@ -712,11 +714,10 @@ pub fn Contracts() -> Element {
     rsx! {
         main { class: "page",
             header { class: "page-head",
-                h1 { "Contratos" }
-                Link { class: "btn desktop-only", to: Route::ContractNew {}, "+ Contrato" }
+                div { h1 { "Contratos" } p { class: "muted sub", "Gerencie o fluxo de contratos. Envie formulários para o cliente preencher ou crie manualmente." } }
             }
             Link { class: "fab", to: Route::ContractNew {}, aria_label: "Novo contrato",
-                span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo Contrato" } }
             nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Situação do contrato",
                 for (k, label) in [("all", "Todos"), ("awaiting_client_form", "Aguardando Cliente"), ("pending_signature", "Contrato Gerado"), ("signed", "Assinados")] {
                     button { role: "tab", aria_selected: tab() == k, class: if tab() == k { "chip active" } else { "chip" }, onclick: move |_| tab.set(k),
@@ -826,10 +827,19 @@ fn ContractForm(id: Option<String>, initial: ContractFields) -> Element {
         };
     }
     rsx! {
-        main { class: "page narrow",
-            h1 { if editing { "Editar contrato" } else { "Novo contrato" } }
-            form { class: "card form", onsubmit: move |e: FormEvent| { e.prevent_default(); save(false) },
-                h2 { "Aparelho" }
+        main { class: "page new-os",
+            header { class: "page-head",
+                div { class: "os-title",
+                    Link { class: "icon-btn", to: Route::Contracts {}, aria_label: "Voltar para contratos", span { class: "icon", "arrow_back" } }
+                    h1 { if editing { "Editar contrato" } else { "Novo contrato" } }
+                }
+                button { r#type: "submit", form: "fx-contract", class: "pill-btn",
+                    span { class: "icon", aria_hidden: "true", "save" } span { "Salvar" } }
+            }
+            div { class: "os-edit",
+            form { id: "fx-contract", class: "card form", onsubmit: move |e: FormEvent| { e.prevent_default(); save(false) },
+                fieldset {
+                legend { span { class: "icon", aria_hidden: "true", "smartphone" } "Aparelho" }
                 div { class: "row", {t!("Modelo *", device_model)} {t!("Armazenamento", device_storage)} {t!("Cor", device_color)} }
                 div { class: "row",
                     label { "Condição"
@@ -839,15 +849,19 @@ fn ContractForm(id: Option<String>, initial: ContractFields) -> Element {
                     Money { label: "Valor total", value: f.read().total_value, on_input: move |v| f.write().total_value = v }
                     {t!("Chave PIX", pix_key)}
                 }
-                p { class: "muted", "{number_in_words(f.read().total_value)}" }
-                h2 { "Comprador" }
-                p { class: "muted", "Pode deixar em branco e enviar o formulário para o cliente preencher." }
+                p { class: "muted small", "Valor por extenso: {number_in_words(f.read().total_value)}" }
+                }
+                fieldset {
+                legend { span { class: "icon", aria_hidden: "true", "person" } "Comprador" }
+                p { class: "muted small", "Pode deixar em branco e enviar o formulário para o cliente preencher." }
                 div { class: "row", {t!("Nome completo", buyer_name)} {t!("CPF", buyer_document)} {t!("RG", buyer_rg)} }
                 div { class: "row", {t!("WhatsApp", buyer_phone)} {t!("E-mail", buyer_email)} }
                 div { class: "row", {t!("Nacionalidade", buyer_nationality)} {t!("Estado civil", buyer_marital_status)} {t!("Profissão", buyer_profession)} }
                 div { class: "row", {t!("Rua", buyer_street)} {t!("Número", buyer_number)} {t!("Complemento", buyer_complement)} }
                 div { class: "row", {t!("Bairro", buyer_neighborhood)} {t!("Cidade", buyer_city)} {t!("UF", buyer_state)} {t!("CEP", buyer_cep)} }
-                h2 { "Intermediadora (sua loja)" }
+                }
+                fieldset {
+                legend { span { class: "icon", aria_hidden: "true", "store" } "Intermediadora (sua loja)" }
                 div { class: "row",
                     {t!("Nome / razão social *", intermediary_name)}
                     label { "Tipo"
@@ -859,7 +873,9 @@ fn ContractForm(id: Option<String>, initial: ContractFields) -> Element {
                 div { class: "row", {t!("E-mail", intermediary_email)} {t!("Telefone", intermediary_phone)} }
                 div { class: "row", {t!("Rua", intermediary_street)} {t!("Número", intermediary_number)} {t!("Complemento", intermediary_complement)} }
                 div { class: "row", {t!("Bairro", intermediary_neighborhood)} {t!("Cidade", intermediary_city)} {t!("UF", intermediary_state)} {t!("CEP", intermediary_cep)} }
-                h2 { "Prazos e cláusulas" }
+                }
+                fieldset {
+                legend { span { class: "icon", aria_hidden: "true", "description" } "Prazos e cláusulas" }
                 div { class: "row", {n!("Prazo (dias úteis)", delivery_deadline_days)} {n!("Prorrogação (dias)", delivery_extension_days)} {n!("Prazo máximo (dias)", max_delivery_days)} }
                 div { class: "row",
                     Money { label: "Retenção na desistência (%)", value: f.read().cancellation_fee_percent, on_input: move |v| f.write().cancellation_fee_percent = v }
@@ -867,11 +883,13 @@ fn ContractForm(id: Option<String>, initial: ContractFields) -> Element {
                     Field { label: "Data", kind: "date", value: f.read().contract_date.clone(), on_input: move |v| f.write().contract_date = v }
                 }
                 Area { label: "Observações internas", value: f.read().notes.clone(), on_input: move |v| f.write().notes = v }
+                }
                 ErrorMsg { error: error() }
                 div { class: "actions",
                     button { r#type: "submit", "Salvar contrato" }
                     if !editing { button { r#type: "button", class: "secondary", onclick: move |_| save(true), "Salvar e pedir dados ao cliente" } }
                 }
+            }
             }
         }
     }
@@ -880,6 +898,7 @@ fn ContractForm(id: Option<String>, initial: ContractFields) -> Element {
 #[component]
 pub fn ContractView(id: String) -> Element {
     let nav = navigator();
+    let confirm = crate::ui::use_confirm();
     let mut data = use_resource({
         let id = id.clone();
         move || get_contract(id.clone())
@@ -904,7 +923,7 @@ pub fn ContractView(id: String) -> Element {
     let base_url = match &*base.read() { Some(Ok(b)) => b.clone(), _ => String::new() };
 
     rsx! {
-        main { class: "page narrow",
+        main { class: "page contract-view",
             match &*data.read() {
                 None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
@@ -922,25 +941,44 @@ pub fn ContractView(id: String) -> Element {
                     let invoiced = c.invoice_number.is_some() || c.device_imei.is_some();
                     let delivered = c.status == "delivered" || c.delivered_at.is_some();
                     rsx! {
-                        div { class: "os-head no-print",
-                            h1 { "Contrato {c.contract_number}" }
-                            span { class: "badge", "{status_label(&c.status)}" }
-                        }
-                        section { class: "card no-print",
-                            div { class: "actions",
-                                if !c.buyer_signature.signed { Link { class: "btn", to: Route::ContractEdit { id: id3.clone() }, "Editar" } }
-                                if !base_url.is_empty() && !c.f.buyer_phone.is_empty() && !c.buyer_signature.signed {
-                                    a { class: "btn", href: "{wa}", target: "_blank", rel: "noopener noreferrer",
-                                        if c.status == "awaiting_client_form" { "Pedir dados no WhatsApp" } else { "Enviar para assinar no WhatsApp" } }
+                        header { class: "page-head no-print",
+                            div { class: "os-title",
+                                Link { class: "icon-btn", to: Route::Contracts {}, aria_label: "Voltar para contratos", span { class: "icon", "arrow_back" } }
+                                h1 { "Contrato {c.contract_number}" }
+                                span { class: "status-pill", "{status_label(&c.status)}" }
+                            }
+                            div { class: "os-actions",
+                                button { class: "round danger", title: "Excluir contrato", aria_label: "Excluir contrato", onclick: move |_| {
+                                    let id = id4.clone();
+                                    confirm.delete("Excluir contrato?", "Essa ação não pode ser desfeita.", move || {
+                                        let id = id.clone();
+                                        spawn(async move { if delete_contract(id).await.is_ok() { nav.replace(Route::Contracts {}); } });
+                                    });
+                                }, span { class: "icon", aria_hidden: "true", "delete" } }
+                                button { class: "round", title: "Imprimir / PDF", aria_label: "Imprimir / PDF", onclick: move |_| { document::eval("window.print()"); },
+                                    span { class: "icon", aria_hidden: "true", "print" } }
+                                if !c.buyer_signature.signed {
+                                    Link { class: "pill-btn outline", to: Route::ContractEdit { id: id3.clone() }, span { class: "icon", aria_hidden: "true", "edit" } span { "Editar" } }
                                 }
-                                button { class: "secondary", onclick: move |_| { document::eval("window.print()"); }, "Imprimir / PDF" }
+                                if !base_url.is_empty() && !c.f.buyer_phone.is_empty() && !c.buyer_signature.signed {
+                                    a { class: "pill-btn success", href: "{wa}", target: "_blank", rel: "noopener noreferrer",
+                                        span { class: "icon", aria_hidden: "true", "chat" }
+                                        span { if c.status == "awaiting_client_form" { "Pedir dados no WhatsApp" } else { "Enviar para assinar" } } }
+                                }
+                            }
+                        }
+                        div { class: "kpis no-print",
+                            div { class: "card kpi", span { class: "muted small", "Valor" } strong { "{brl(c.f.total_value)}" } }
+                            div { class: "card kpi", span { class: "muted small", "Assinatura do cliente" }
+                                strong { class: if c.buyer_signature.signed { "ok-text" } else { "" }, if c.buyer_signature.signed { "Assinado" } else { "Pendente" } } }
+                            div { class: "card kpi", span { class: "muted small", "Assinatura da loja" }
+                                strong { class: if c.intermediary_signature.signed { "ok-text" } else { "" }, if c.intermediary_signature.signed { "Assinado" } else { "Pendente" } } }
+                            label { class: "card kpi", span { class: "muted small", "Situação" }
                                 select { aria_label: "Mudar situação", value: "{c.status}",
                                     onchange: move |e| { let mut m = std::collections::BTreeMap::new(); m.insert("status".into(), e.value()); stage((("status"), m)) },
-                                    for (k, l) in STATUS { option { value: k, "{l}" } } }
-                                button { class: "link", onclick: move |_| { let id = id4.clone(); async move {
-                                    if delete_contract(id).await.is_ok() { nav.replace(Route::Contracts {}); }
-                                } }, "Excluir" }
-                            }
+                                    for (k, l) in STATUS { option { value: k, "{l}" } } } }
+                        }
+                        section { class: "card no-print",
                             if !base_url.is_empty() {
                                 p { class: "muted", small { "Link de assinatura: {sign_link}" } br {} small { "Formulário do cliente: {form_link}" } }
                             }
@@ -1015,7 +1053,7 @@ pub fn ContractPublic(token: String) -> Element {
             match &*data.read() {
                 None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } p { "Contrato não encontrado." } } },
+                Some(Ok(None)) => rsx! { crate::ui::InvalidLink { text: "Não encontramos este contrato. Confira o link com a loja." } },
                 Some(Ok(Some(c))) if c.status == "awaiting_client_form" => rsx! {
                     section { class: "card", h1 { "Falta preencher seus dados" }
                         Link { class: "btn", to: Route::ContractClientForm { token: token.clone() }, "Preencher agora" } }
@@ -1081,7 +1119,7 @@ pub fn ContractClientForm(token: String) -> Element {
         main { class: "page narrow public",
             match &*info.read() {
                 Some(Ok(Some(c))) if c.buyer_signature.signed => rsx! { section { class: "card", p { "Este contrato já foi assinado." } } },
-                Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } } },
+                Some(Ok(None)) => rsx! { crate::ui::InvalidLink { text: "Este link não existe mais ou foi digitado errado. Confira com a loja." } },
                 Some(Ok(Some(c))) => rsx! {
                     section { class: "card",
                         h1 { "Seus dados para o contrato" }

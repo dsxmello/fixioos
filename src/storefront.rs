@@ -371,8 +371,12 @@ pub fn Store(slug: String) -> Element {
                                 div { class: "products",
                                     for it in p.products.iter() {
                                         Link { key: "{it.id}", class: "product", to: Route::StoreProduct { slug: slug.clone(), product: it.slug.clone().unwrap_or_default() },
-                                            if let Some(img) = it.images.first().map(|u| safe_url(u)).filter(|u| !u.is_empty()) { img { src: "{img}", alt: "{it.title}", loading: "lazy" } }
-                                            strong { "{it.title}" }
+                                            div { class: "product-visual",
+                                                if let Some(img) = it.images.first().map(|u| safe_url(u)).filter(|u| !u.is_empty()) { img { src: "{img}", alt: "{it.title}", loading: "lazy" } }
+                                                else { span { class: "icon tile", aria_hidden: "true", "smartphone" } }
+                                            }
+                                            if let Some(c) = it.category.as_ref().filter(|c| !c.is_empty()) { span { class: "cat-pill", "{c}" } }
+                                            strong { class: "clamp2", "{it.title}" }
                                             span { class: "price", "{brl(it.price)}" }
                                         }
                                     }
@@ -695,7 +699,9 @@ pub async fn save_item(it: Item) -> Result<(), ServerFnError> {
         struct Id {
             id: String,
         }
-        db.insert::<Id>("showcase_items", &b).await?.id
+        // O PostgREST devolve a lista das linhas criadas
+        let created: Vec<Id> = db.insert("showcase_items", &b).await?;
+        created.into_iter().next().map(|r| r.id).ok_or_else(|| crate::api::sb::fail("Resposta inválida do servidor."))?
     } else {
         db.patch("showcase_items", &it.id, &body).await?;
         it.id.clone()
@@ -777,9 +783,11 @@ enum Tab {
 pub fn OnlineStore() -> Element {
     let mut tab = use_signal(|| Tab::Requests);
     rsx! {
-        main { class: "page narrow",
-            div { h1 { "Vitrine Online" } p { class: "muted sub", "Gerencie os produtos em destaque na sua loja" } }
-            nav { class: "chips", role: "tablist",
+        main { class: "page",
+            header { class: "page-head",
+                div { h1 { "Vitrine Online" } p { class: "muted sub", "Gerencie os produtos em destaque na sua loja." } }
+            }
+            nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Loja online",
                 for (t, l) in [(Tab::Requests, "Pedidos do site"), (Tab::Items, "Vitrine"), (Tab::Settings, "Configurar loja")] {
                     button { role: "tab", aria_selected: tab() == t, class: if tab() == t { "chip active" } else { "chip" }, onclick: move |_| tab.set(t), "{l}" }
                 }
@@ -810,7 +818,13 @@ pub fn Requests() -> Element {
         match &*list.read() {
             None => rsx! { crate::ui::Loading {} },
             Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum pedido pelo site ainda." } },
+            Some(Ok(items)) if items.is_empty() => rsx! {
+                div { class: "empty-state card",
+                    span { class: "icon", aria_hidden: "true", "storefront" }
+                    h3 { "Nenhum pedido pelo site ainda" }
+                    p { "Quando um cliente pedir orçamento ou produto pela sua loja online, ele aparece aqui." }
+                }
+            },
             Some(Ok(items)) => rsx! {
                 ul { class: "os-list single",
                     for r in items.iter() {
@@ -847,16 +861,25 @@ fn Items() -> Element {
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
-    let remove = move |id: String| async move {
-        match delete_item(id).await {
-            Ok(()) => list.restart(),
-            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
-        }
+    let confirm = crate::ui::use_confirm();
+    let remove = move |id: String| {
+        confirm.delete("Excluir anúncio?", "Essa ação não pode ser desfeita.", move || {
+            let id = id.clone();
+            spawn(async move {
+                match delete_item(id).await {
+                    Ok(()) => list.restart(),
+                    Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+                }
+            });
+        });
     };
     rsx! {
-        button { onclick: move |_| edit.set(Some(Item { status: Some("active".into()), ..Default::default() })), "+ Produto" }
+        button { class: "fab", aria_label: "Novo Anúncio", onclick: move |_| edit.set(Some(Item { status: Some("active".into()), ..Default::default() })),
+            span { class: "icon", aria_hidden: "true", "add" } span { "Novo Anúncio" } }
         if let Some(it) = edit() {
-            form { class: "card form", onsubmit: save,
+            div { class: "modal-scrim", onclick: move |_| edit.set(None) }
+            form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Anúncio", onsubmit: save,
+                h2 { if it.id.is_empty() { "Novo anúncio" } else { "Editar anúncio" } }
                 Field { label: "Título *", required: true, value: it.title.clone(), on_input: move |v| edit.write().as_mut().unwrap().title = v }
                 div { class: "row",
                     Money { label: "Preço", value: it.price, on_input: move |v| edit.write().as_mut().unwrap().price = v }
@@ -885,14 +908,44 @@ fn Items() -> Element {
             None => rsx! { crate::ui::Loading {} },
             Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
             Some(Ok(items)) => rsx! {
-                ul { class: "tx-list",
+                if items.is_empty() {
+                    div { class: "empty-state card",
+                        span { class: "icon", aria_hidden: "true", "storefront" }
+                        h3 { "Nenhum anúncio na vitrine" }
+                        p { "Toque em Novo Anúncio para mostrar um aparelho na sua loja online." }
+                    }
+                }
+                ul { class: "product-grid",
                     for it in items.iter() {
                         li { key: "{it.id}",
-                            span { strong { "{it.title}" } " · {brl(it.price)}"
-                                if it.price_cost > 0.0 { small { class: "muted", " (lucro {brl(it.price - it.price_cost)})" } }
-                                if it.status.as_deref() != Some("active") { " " span { class: "badge", "{it.status.clone().unwrap_or_default()}" } } }
-                            button { class: "link", onclick: { let it = it.clone(); move |_| edit.set(Some(it.clone())) }, "Editar" }
-                            button { class: "link", onclick: { let id = it.id.clone(); move |_| remove(id.clone()) }, "Excluir" }
+                            div { class: "card product-card",
+                                match it.status.as_deref() {
+                                    Some("sold") => rsx! { span { class: "test-badge", "Vendido" } },
+                                    Some("inactive") => rsx! { span { class: "test-badge", "Pausado" } },
+                                    _ => rsx! {},
+                                }
+                                div { class: "product-visual",
+                                    if let Some(img) = it.images.iter().find(|i| i.starts_with("https://")) { img { src: "{img}", alt: "", loading: "lazy" } }
+                                    else { span { class: "icon tile", aria_hidden: "true", "smartphone" } }
+                                }
+                                div { class: "product-info",
+                                    if let Some(c) = it.category.as_ref().filter(|c| !c.is_empty()) { span { class: "cat-pill", "{c}" } }
+                                    strong { class: "clamp2", "{it.title}" }
+                                    if let Some(d) = it.description.as_ref().filter(|d| !d.is_empty()) { span { class: "muted small clamp1", "{d}" } }
+                                }
+                                div { class: "product-foot",
+                                    div { class: "between",
+                                        span { class: "os-price", "{brl(it.price)}" }
+                                        if it.price_cost > 0.0 { small { class: "ok-text", "Lucro {brl(it.price - it.price_cost)}" } }
+                                    }
+                                    div { class: "card-actions",
+                                        button { class: "secondary small grow", onclick: { let it = it.clone(); move |_| edit.set(Some(it.clone())) },
+                                            span { class: "icon", aria_hidden: "true", "edit" } " Editar" }
+                                        button { class: "round danger", title: "Excluir", aria_label: "Excluir {it.title}", onclick: { let id = it.id.clone(); move |_| remove(id.clone()) },
+                                            span { class: "icon", aria_hidden: "true", "delete" } }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -929,12 +982,15 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
     }
     let link = match &*base.read() { Some(Ok(b)) if !b.is_empty() => format!("{b}/store/{}", st.read().slug), _ => String::new() };
     rsx! {
+        div { class: "os-edit",
         form { class: "card form", onsubmit: save,
+            fieldset {
+            legend { span { class: "icon", aria_hidden: "true", "storefront" } "Identidade" }
             div { class: "row", {t!("Nome da loja *", name)} {t!("Endereço no site (ex.: minha-loja) *", slug)} }
             if initial.exists && !link.is_empty() {
                 p { class: "muted", "Sua loja: " a { href: "{link}", target: "_blank", rel: "noopener", "{link}" } }
                 details { class: "qr-box",
-                    summary { span { class: "icon", aria_hidden: "true", "qr_code_2" } " QR Code da sua loja" }
+                    summary { span { class: "icon", aria_hidden: "true", "qr_code_scanner" } " QR Code da sua loja" }
                     div { class: "qr-body",
                         crate::ui::Qr { value: link.clone(), size: 200, label: "QR Code da loja online" }
                         div {
@@ -948,13 +1004,21 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
             }
             {t!("Frase de destaque", tagline)}
             Area { label: "Sobre a loja", value: st.read().about.clone(), on_input: move |v| st.write().about = v }
+            }
+            fieldset {
+            legend { span { class: "icon", aria_hidden: "true", "location_on" } "Contato e endereço" }
             div { class: "row", {t!("WhatsApp", whatsapp)} {t!("Instagram (@)", instagram)} {t!("Horário", hours)} }
             {t!("Endereço completo", address)}
             div { class: "row", {t!("Ponto de referência", reference_point)} {t!("Bairros atendidos", neighborhoods)} }
-            div { class: "row", {t!("Link do Google Maps", maps_url)} {t!("Imagem de capa (link https)", hero)} }
+            {t!("Link do Google Maps", maps_url)}
+            }
+            fieldset {
+            legend { span { class: "icon", aria_hidden: "true", "palette" } "Aparência e garantia" }
+            {t!("Imagem de capa (link https)", hero)}
             Area { label: "Texto de garantia", value: st.read().warranty.clone(), on_input: move |v| st.write().warranty = v }
+            }
             fieldset { class: "testimonials",
-                legend { "Depoimentos" }
+                legend { span { class: "icon", aria_hidden: "true", "chat" } "Depoimentos" }
                 p { class: "muted small", "Avaliações de clientes reais. Aparecem na página da loja com a média de estrelas." }
                 if st.read().testimonials.is_empty() { p { class: "muted small", "Nenhum depoimento ainda." } }
                 for (i, tm) in st.read().testimonials.clone().into_iter().enumerate() {
@@ -991,7 +1055,7 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
                         span { class: "icon", aria_hidden: "true", "add" } " Adicionar" }
                 }
             }
-            fieldset { legend { "O que mostrar" }
+            fieldset { legend { span { class: "icon", aria_hidden: "true", "visibility" } "O que mostrar" }
                 label { class: "check", input { r#type: "checkbox", checked: st.read().is_public, onchange: move |e| st.write().is_public = e.checked() } "Loja publicada" }
                 label { class: "check", input { r#type: "checkbox", checked: st.read().show_products, onchange: move |e| st.write().show_products = e.checked() } "Produtos da vitrine" }
                 label { class: "check", input { r#type: "checkbox", checked: st.read().show_services, onchange: move |e| st.write().show_services = e.checked() } "Serviços e preços" }
@@ -1005,7 +1069,8 @@ fn StoreSettingsForm(initial: MyStore) -> Element {
                 Some(Err(m)) => rsx! { p { class: "error", role: "alert", "{m}" } },
                 None => rsx! {},
             }
-            button { r#type: "submit", "Salvar" }
+            div { class: "sticky-bottom", span { class: "muted small", "Salve para atualizar a sua loja online." } button { r#type: "submit", span { class: "icon", aria_hidden: "true", "save" } " Salvar" } }
+        }
         }
     }
 }

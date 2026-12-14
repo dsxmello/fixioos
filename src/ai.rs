@@ -24,6 +24,10 @@ async fn gemini(prompt: &str, system: &str, json_out: bool, temperature: f64) ->
     use crate::api::sb::{HTTP, fail};
     // Exige login: a chave é da plataforma
     crate::api::session::access_token().await?;
+    // A chave paga é da plataforma: visitantes da demonstração não gastam
+    if crate::api::session::is_demo() {
+        return Err(fail(crate::demo::BLOCKED));
+    }
     let key = std::env::var("GEMINI_API_KEY").ok().filter(|k| !k.is_empty()).ok_or_else(|| fail("IA não configurada no servidor (GEMINI_API_KEY)."))?;
     let mut body = serde_json::json!({
         "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
@@ -292,7 +296,9 @@ pub fn Assistant() -> Element {
     };
     rsx! {
         main { class: "page narrow",
-            h1 { "Assistente IA" }
+            header { class: "page-head",
+                div { h1 { "Assistente IA" } p { class: "muted sub", "Pergunte sobre estoque, OS e vendas da sua assistência." } }
+            }
             section { class: "card",
                 h2 { "Estoque" }
                 button { class: "secondary", disabled: busy(), onclick: analyze, "Analisar o que repor" }
@@ -304,9 +310,9 @@ pub fn Assistant() -> Element {
                     p { key: "{i}", class: if m.from_user { "msg me" } else { "msg pre" }, "{m.text}" }
                 }
                 if busy() { p { class: "muted", "Pensando…" } }
-                form { class: "row", onsubmit: send_msg,
-                    input { aria_label: "Sua pergunta", placeholder: "Ex.: iPhone 11 não carrega após troca de conector", value: input(), oninput: move |e| input.set(e.value()) }
-                    button { r#type: "submit", disabled: busy(), "Enviar" }
+                form { class: "quick-add", onsubmit: send_msg,
+                    input { class: "grow", aria_label: "Sua pergunta", placeholder: "Ex.: iPhone 11 não carrega após troca de conector", value: input(), oninput: move |e| input.set(e.value()) }
+                    button { r#type: "submit", disabled: busy(), aria_label: "Enviar", span { class: "icon", aria_hidden: "true", "arrow_upward" } }
                 }
             }
             ErrorMsg { error: error() }

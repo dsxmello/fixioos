@@ -18,7 +18,6 @@ pub fn OsList() -> Element {
         main { class: "page",
             header { class: "page-head",
                 div { h1 { "Ordens de Serviço" } p { class: "muted sub", "Gerencie e acompanhe o status das ordens de serviço da sua assistência." } }
-                Link { class: "btn desktop-only", to: Route::OsNew {}, "+ Nova OS" }
             }
             nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Etapa da OS",
                 for (id, label) in tabs {
@@ -154,10 +153,14 @@ pub fn OsNew() -> Element {
     }
 
     rsx! {
-        main { class: "page narrow",
+        main { class: "page new-os",
             header { class: "page-head",
-                h1 { "Nova OS" }
-                Link { to: Route::OsList {}, "Voltar" }
+                div { class: "os-title",
+                    Link { class: "icon-btn", to: Route::OsList {}, aria_label: "Voltar para a lista", span { class: "icon", "arrow_back" } }
+                    h1 { "Nova OS" }
+                }
+                button { r#type: "submit", form: "fx-new-os", class: "pill-btn", disabled: busy(),
+                    span { class: "icon", aria_hidden: "true", "save" } span { if busy() { "Salvando…" } else { "Salvar" } } }
             }
             if restored() {
                 div { class: "card draft-banner", role: "status",
@@ -174,9 +177,10 @@ pub fn OsNew() -> Element {
                 }
             }
             crate::ai::AiFill { on_fill: move |n: NewOs| os.set(n) }
-            form { class: "card form", onsubmit: submit,
+            div { class: "os-edit",
+            form { id: "fx-new-os", class: "card form", onsubmit: submit,
                 fieldset {
-                    legend { "Cliente" }
+                    legend { span { class: "icon", aria_hidden: "true", "person" } "Cliente" }
                     {text!("Nome Completo *", client_name, "text", true)}
                     div { class: "row",
                         {text!("Telefone / WhatsApp", client_phone, "tel", false)}
@@ -185,7 +189,7 @@ pub fn OsNew() -> Element {
                     {text!("Endereço Completo (Rua, Nº, Bairro, Cidade/UF, CEP)", client_address)}
                 }
                 fieldset {
-                    legend { "Aparelho" }
+                    legend { span { class: "icon", aria_hidden: "true", "smartphone" } "Aparelho" }
                     {text!("Modelo *", device_model, "text", true)}
                     div { class: "row",
                         {text!("IMEI / Serial", device_imei)}
@@ -198,7 +202,7 @@ pub fn OsNew() -> Element {
                     {text!("Acessórios (Capa, Chip, Cartão SD)", accessories)}
                 }
                 fieldset {
-                    legend { "Peças e serviços" }
+                    legend { span { class: "icon", aria_hidden: "true", "build" } "Peças e serviços" }
                     ItemsEditor { items: os.read().items.clone(), on_change: move |items| os.write().items = items }
                     if os.read().items_total() == 0.0 {
                         label { "Valor do serviço"
@@ -214,6 +218,7 @@ pub fn OsNew() -> Element {
                     p { class: "error", role: "alert", "{msg}" }
                 }
                 button { r#type: "submit", disabled: busy(), if busy() { "Salvando…" } else { "Criar OS" } }
+            }
             }
         }
     }
@@ -377,6 +382,7 @@ pub fn OsDetail(id: String) -> Element {
     });
 
     let mut confirm_done = use_signal(|| false);
+    let mut sharing = use_signal(|| false);
     let base = use_resource(api::public_url);
     let set_status = use_callback({
         let id = id.clone();
@@ -393,20 +399,20 @@ pub fn OsDetail(id: String) -> Element {
             });
         }
     });
+    let confirm = crate::ui::use_confirm();
     let delete = {
         let id = id.clone();
         move |_| {
             let id = id.clone();
-            async move {
-                let ok = document::eval("return confirm('Excluir OS? Essa ação não pode ser desfeita.');").await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
-                if !ok {
-                    return;
-                }
-                match api::delete_service_order(id).await {
-                    Ok(()) => { nav.replace(Route::OsList {}); }
-                    Err(err) => error.set(Some(crate::ui::clean_err(&err))),
-                }
-            }
+            confirm.delete("Excluir OS?", "Essa ação não pode ser desfeita.", move || {
+                let id = id.clone();
+                spawn(async move {
+                    match api::delete_service_order(id).await {
+                        Ok(()) => { nav.replace(Route::OsList {}); }
+                        Err(err) => error.set(Some(crate::ui::clean_err(&err))),
+                    }
+                });
+            });
         }
     };
 
@@ -419,24 +425,46 @@ pub fn OsDetail(id: String) -> Element {
             let done = matches!(current.as_str(), "Concluído");
             let closed = PAYMENT_STATUSES.contains(&current.as_str()) || current == "Reprovado";
             let track = os.public_token.clone();
-            let share = move |_| {
-                let Some(tk) = track.clone() else { return };
-                spawn(async move {
-                    let base = api::public_url().await.unwrap_or_default();
-                    let link = format!("{base}/tracking/{tk}");
-                    let js = format!("const l = {}; if (navigator.share) {{ navigator.share({{ title: 'Acompanhe sua OS', url: l }}).catch(() => {{}}); return 'shared'; }} await navigator.clipboard.writeText(l); return 'copied';", serde_json::to_string(&link).unwrap_or_default());
-                    if document::eval(&js).await.ok().and_then(|v| v.as_str().map(String::from)).as_deref() == Some("copied") {
-                        info.set(Some("Link de acompanhamento copiado.".into()));
-                    }
-                });
-            };
             let base_url = match &*base.read() { Some(Ok(b)) => b.clone(), _ => String::new() };
+            let share_link = track.clone().map(|tk| format!("{base_url}/tracking/{tk}"));
             let first = os.fields.client_name.split_whitespace().next().unwrap_or_default().to_string();
             let phone = os.fields.client_phone.clone().filter(|p| !p.trim().is_empty());
             let wa_href = phone.as_ref().map(|p| format!("https://wa.me/{}?text={}", crate::public::wa_phone(p),
                 crate::public::url_encode(&done_message(&first, &os.fields.device_model, os.os_number.unwrap_or_default(), os.fields.total_price,
                     &os.public_token.as_ref().map(|t| format!("{base_url}/tracking/{t}")).unwrap_or_default()))));
             rsx! {
+                if let (true, Some(link)) = (sharing(), share_link.clone()) {
+                    div { class: "modal-scrim", onclick: move |_| sharing.set(false) }
+                    div { class: "card sheet confirm", role: "dialog", aria_modal: "true", aria_label: "Compartilhar Acompanhamento",
+                        span { class: "confirm-icon", aria_hidden: "true", span { class: "icon", "share" } }
+                        h2 { "Link de Acompanhamento" }
+                        p { class: "muted small", "Envie este link para o cliente acompanhar o status da OS, aprovar orçamentos e ver o histórico." }
+                        div { class: "share-link",
+                            span { "{link}" }
+                            button { r#type: "button", class: "icon-btn", title: "Copiar Link", aria_label: "Copiar Link",
+                                onclick: {
+                                    let link = link.clone();
+                                    move |_| {
+                                        document::eval(&format!("navigator.clipboard.writeText({})", serde_json::to_string(&link).unwrap_or_default()));
+                                        info.set(Some("Link copiado.".into()));
+                                    }
+                                },
+                                span { class: "icon", "content_copy" } }
+                        }
+                        div { class: "share-actions",
+                            button { r#type: "button", autofocus: true,
+                                onclick: {
+                                    let link = link.clone();
+                                    move |_| {
+                                        let l = serde_json::to_string(&link).unwrap_or_default();
+                                        document::eval(&format!("const l = {l}; if (navigator.share) navigator.share({{ title: 'Acompanhe sua OS', url: l }}).catch(() => {{}}); else navigator.clipboard.writeText(l);"));
+                                    }
+                                },
+                                span { class: "icon", aria_hidden: "true", "share" } " Compartilhar" }
+                            button { r#type: "button", class: "secondary", onclick: move |_| sharing.set(false), "Fechar" }
+                        }
+                    }
+                }
                 if confirm_done() {
                     div { class: "modal-scrim", onclick: move |_| confirm_done.set(false) }
                     div { class: "card form sheet quote-done", role: "dialog", aria_modal: "true", aria_label: "Reparo concluído",
@@ -465,7 +493,7 @@ pub fn OsDetail(id: String) -> Element {
                     div { class: "os-actions no-print",
                         button { class: "round danger", title: "Excluir OS", aria_label: "Excluir OS", onclick: delete, span { class: "icon", "delete" } }
                         if os.public_token.is_some() {
-                            button { class: "round", title: "Compartilhar OS", aria_label: "Compartilhar OS", onclick: share, span { class: "icon", "share" } }
+                            button { class: "round", title: "Compartilhar OS", aria_label: "Compartilhar OS", onclick: move |_| sharing.set(true), span { class: "icon", "share" } }
                         }
                         button { class: "round", title: "Imprimir OS", aria_label: "Imprimir OS", onclick: move |_| { document::eval("window.print()"); }, span { class: "icon", "print" } }
                         if !done && !closed {
@@ -609,7 +637,16 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
     let id = os.id.clone();
     // Fotos atuais (podem ter chegado por upload depois que o formulário abriu), menos as removidas aqui.
     let photos: Vec<String> = os.fields.photos.clone().unwrap_or_default().into_iter().filter(|u| !removed.read().contains(u)).collect();
-    let dirty = { let mut a = f(); a.photos = None; let mut b = original.clone(); b.photos = None; a != b } || !removed.read().is_empty();
+    // Campo apagado ("") conta como vazio (None), senão digitar e apagar deixaria o aviso ligado.
+    fn norm(x: &crate::models::OsFields) -> serde_json::Value {
+        let mut v = serde_json::to_value(x).unwrap_or_default();
+        if let Some(o) = v.as_object_mut() {
+            o.remove("photos");
+            o.values_mut().filter(|x| x.as_str() == Some("")).for_each(|x| *x = serde_json::Value::Null);
+        }
+        v
+    }
+    let dirty = norm(&f.read()) != norm(&original) || !removed.read().is_empty();
     // Fechar ou recarregar a aba com alterações não salvas: o navegador pergunta antes
     use_effect(use_reactive!(|dirty| { let _ = document::eval(&format!("window.__fxDirty={dirty}")); }));
     use_drop(|| { let _ = document::eval("window.__fxDirty=false"); });
@@ -672,7 +709,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
     rsx! {
         form { class: "card form", onsubmit: submit,
             fieldset {
-                legend { "Cliente" }
+                legend { span { class: "icon", aria_hidden: "true", "person" } "Cliente" }
                 label { "Nome Completo *"
                     input { required: true, value: f.read().client_name.clone(), oninput: move |e| f.write().client_name = e.value() }
                 }
@@ -683,7 +720,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
                 {t!("Endereço do Cliente (Rua, Nº, Bairro, Cidade/UF, CEP)", client_address)}
             }
             fieldset {
-                legend { "Aparelho" }
+                legend { span { class: "icon", aria_hidden: "true", "smartphone" } "Aparelho" }
                 label { "Modelo *"
                     input { required: true, value: f.read().device_model.clone(), oninput: move |e| f.write().device_model = e.value() }
                 }
@@ -695,7 +732,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
                 {t!("Acessórios (Capa, Chip, Cartão SD)", accessories)}
             }
             fieldset {
-                legend { "Senha do aparelho" }
+                legend { span { class: "icon", aria_hidden: "true", "lock" } "Senha do aparelho" }
                 div { class: "chips", role: "radiogroup",
                     for (k, label) in [("none", "Sem senha"), ("pin", "PIN / senha"), ("pattern", "Padrão")] {
                         button { r#type: "button", role: "radio", aria_checked: unlock == k,
@@ -718,7 +755,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
                 }
             }
             fieldset {
-                legend { "Checklist de entrada" }
+                legend { span { class: "icon", aria_hidden: "true", "checklist" } "Checklist de entrada" }
                 div { class: "checklist",
                     for (k, label) in CHECKLIST {
                         label { class: "check",
@@ -731,12 +768,12 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
                 }
             }
             fieldset {
-                legend { "Diagnóstico" }
+                legend { span { class: "icon", aria_hidden: "true", "build" } "Diagnóstico" }
                 {area!("Defeito relatado", defect_reported)}
                 {area!("Laudo técnico", technical_report)}
             }
             fieldset {
-                legend { "Peças e serviços" }
+                legend { span { class: "icon", aria_hidden: "true", "build" } "Peças e serviços" }
                 ItemsEditor { items: f.read().items.clone(), on_change: move |items| f.write().items = items }
                 if crate::models::items_total(&f.read().items) == 0.0 {
                     label { "Valor do serviço"
@@ -752,7 +789,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
                 }
             }
             fieldset {
-                legend { "Detalhes" }
+                legend { span { class: "icon", aria_hidden: "true", "description" } "Detalhes" }
                 div { class: "row",
                     {t!("Técnico", technician)}
                     {t!("Prazo estimado", estimated_time)}
@@ -765,7 +802,7 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
             }
             if !photos.is_empty() {
                 fieldset {
-                    legend { "Fotos" }
+                    legend { span { class: "icon", aria_hidden: "true", "photo_camera" } "Fotos" }
                     div { class: "photos",
                         for url in photos.clone() {
                             div { key: "{url}", class: "photo",

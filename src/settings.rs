@@ -351,7 +351,9 @@ pub fn SettingsPage() -> Element {
     });
     rsx! {
         main { class: "page settings",
-            h1 { "Configurações" }
+            header { class: "page-head",
+                div { h1 { "Configurações" } p { class: "muted sub", "Gerencie sua assistência, perfil e preferências." } }
+            }
             div { class: "settings-layout",
                 nav { class: "settings-tabs", role: "tablist", aria_label: "Seções",
                     for (t, icon, l) in TABS {
@@ -563,7 +565,7 @@ fn ProfileForm(initial: Settings, tab: Tab) -> Element {
                 Some(Err(m)) => rsx! { p { class: "error", role: "alert", "{m}" } },
                 None => rsx! {},
             }
-            div { class: "sticky-bottom", button { r#type: "submit", "Salvar" } }
+            div { class: "sticky-bottom", span { class: "muted small", "Salve para aplicar as mudanças." } button { r#type: "submit", span { class: "icon", aria_hidden: "true", "save" } " Salvar" } }
         }
     }
 }
@@ -689,6 +691,7 @@ fn AlertsTab() -> Element {
 #[component]
 fn ToolsTab() -> Element {
     let mut done = use_signal(|| false);
+    let confirm = crate::ui::use_confirm();
     rsx! {
         section { class: "card form",
             h2 { "Ajuda e Diagnóstico" }
@@ -698,8 +701,10 @@ fn ToolsTab() -> Element {
             h2 { "Cache do Navegador e Dados Locais" }
             p { class: "muted", "Apaga preferências deste aparelho (tema, impressão automática) e o cache do app. Você continua conectado." }
             button { class: "secondary", onclick: move |_| {
-                document::eval("localStorage.clear(); sessionStorage.clear(); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k)));");
-                done.set(true);
+                confirm.ask("Limpar dados locais?", "Preferências deste aparelho e o cache do app serão apagados. Você continua conectado.", "Limpar", crate::ui::Tone::Warning, move || {
+                    document::eval("localStorage.clear(); sessionStorage.clear(); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k)));");
+                    done.set(true);
+                });
             }, "Limpar dados locais" }
             if done() { p { class: "ok", role: "status", "Dados locais apagados. Atualize a página." } }
         }

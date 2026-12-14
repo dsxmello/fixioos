@@ -111,13 +111,12 @@ pub fn Notices() -> Element {
     let count = |k: &str| items.iter().filter(|r| reminder_tab(r, &now, &tz) == Some(k)).count();
     let shown: Vec<Reminder> = items.iter().filter(|r| reminder_tab(r, &now, &tz) == Some(tab())).cloned().collect();
     rsx! {
-        main { class: "page narrow",
+        main { class: "page",
             header { class: "page-head",
                 div { h1 { "Avisos" } p { class: "muted sub", "Acompanhe tudo o que acontece na sua assistência." } }
-                button { class: "desktop-only", onclick: move |_| new.set(Some((String::new(), String::new(), format!("{}T09:00", today_iso())))), "+ Lembrete" }
             }
             button { class: "fab", aria_label: "Novo lembrete", onclick: move |_| new.set(Some((String::new(), String::new(), format!("{}T09:00", today_iso())))),
-                span { class: "icon", aria_hidden: "true", "add" } span { "Lembrete" } }
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo Lembrete" } }
             if let Some((t, b, d)) = new() {
                 div { class: "modal-scrim", onclick: move |_| new.set(None) }
                 form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Novo lembrete", onsubmit: create,
@@ -311,11 +310,17 @@ pub fn Agenda() -> Element {
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
-    let remove = move |id: String| async move {
-        match delete_event(id).await {
-            Ok(()) => list.restart(),
-            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
-        }
+    let confirm = crate::ui::use_confirm();
+    let remove = move |id: String| {
+        confirm.delete("Excluir evento?", "Essa ação não pode ser desfeita.", move || {
+            let id = id.clone();
+            spawn(async move {
+                match delete_event(id).await {
+                    Ok(()) => list.restart(),
+                    Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+                }
+            });
+        });
     };
     let tz = tz_offset();
     let today = today_iso();
@@ -325,7 +330,7 @@ pub fn Agenda() -> Element {
     rsx! {
         main { class: "page",
             header { class: "page-head",
-                div { h1 { "Agenda" } p { class: "muted sub", "Prazos e Compromissos" } }
+                div { h1 { "Agenda" } p { class: "muted sub", "Prazos, retiradas e compromissos da sua assistência." } }
                 div { class: "cal-nav",
                     button { class: "secondary small", onclick: move |_| { month.set(today_iso()[..7].to_string()); selected.set(Some(today_iso())); }, "Hoje" }
                     div { class: "month-pill",
@@ -335,11 +340,10 @@ pub fn Agenda() -> Element {
                         button { class: "round", aria_label: "Próximo mês", onclick: move |_| { let m = shift_month(&month(), 1); month.set(m); selected.set(None); },
                             span { class: "icon", aria_hidden: "true", "chevron_right" } }
                     }
-                    button { class: "desktop-only", onclick: move |_| open_new(selected().unwrap_or_else(today_iso)), "+ Compromisso" }
                 }
             }
             button { class: "fab", aria_label: "Novo compromisso", onclick: move |_| open_new(selected().unwrap_or_else(today_iso)),
-                span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo Compromisso" } }
             if let Some((t, d, w)) = new() {
                 div { class: "modal-scrim", onclick: move |_| new.set(None) }
                 form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Novo compromisso", onsubmit: create,

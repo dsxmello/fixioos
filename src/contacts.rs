@@ -156,13 +156,19 @@ fn Contacts(kind: &'static str) -> Element {
         }
         busy.set(false);
     };
-    let remove = move |id: String| async move {
-        if let Err(err) = delete_contact(id).await {
-            error.set(Some(crate::ui::clean_err(&err)));
-        } else {
-            editing.set(None);
-            list.restart();
-        }
+    let confirm = crate::ui::use_confirm();
+    let remove = move |id: String| {
+        confirm.delete("Excluir cadastro?", "Essa ação não pode ser desfeita.", move || {
+            let id = id.clone();
+            spawn(async move {
+                if let Err(err) = delete_contact(id).await {
+                    error.set(Some(crate::ui::clean_err(&err)));
+                } else {
+                    editing.set(None);
+                    list.restart();
+                }
+            });
+        });
     };
 
     let q = search().to_lowercase();
@@ -171,15 +177,15 @@ fn Contacts(kind: &'static str) -> Element {
     rsx! {
         main { class: "page",
             header { class: "page-head",
-                h1 { "{title}" }
-                button { class: "desktop-only", onclick: move |_| editing.set(Some(Contact { kind: Some(kind.into()), ..Default::default() })), "+ Novo" }
+                div { h1 { "{title}" }
+                    p { class: "muted sub", if client { "Gerencie os clientes da sua assistência técnica e acompanhe o histórico de OS." } else { "Gerencie parceiros de peças e contatos de compra da sua assistência." } } }
             }
             nav { class: "chips tabs-scroll", role: "tablist", aria_label: "Tipo de cadastro",
                 Link { class: if client { "chip active" } else { "chip" }, to: crate::Route::Clients {}, "Clientes" }
                 Link { class: if client { "chip" } else { "chip active" }, to: crate::Route::Suppliers {}, "Fornecedores" }
             }
             button { class: "fab", aria_label: "Novo cadastro", onclick: move |_| editing.set(Some(Contact { kind: Some(kind.into()), ..Default::default() })),
-                span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
+                span { class: "icon", aria_hidden: "true", "add" } span { if client { "Novo Cliente" } else { "Novo Fornecedor" } } }
             if let Some(c) = viewing() {
                 ContactProfile { key: "{c.id}", contact: c.clone(), client,
                     on_close: move |_| viewing.set(None),

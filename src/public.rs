@@ -164,7 +164,7 @@ pub fn Tracking(token: String) -> Element {
             match &*data.read() {
                 None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } p { "Não encontramos esta ordem de serviço." } } },
+                Some(Ok(None)) => rsx! { crate::ui::InvalidLink { text: "Não encontramos esta ordem de serviço. Confira o link com a loja." } },
                 Some(Ok(Some(os))) => rsx! {
                     header { class: "store-head",
                         if let Some(logo) = &os.store_logo { img { src: "{logo}", alt: "", class: "logo" } }

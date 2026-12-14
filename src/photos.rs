@@ -175,7 +175,7 @@ pub fn OsLinks(token: String) -> Element {
     let b = match &*base.read() { Some(Ok(b)) if !b.is_empty() => b.clone(), _ => return rsx! {} };
     rsx! {
         details { class: "qr-box",
-            summary { span { class: "icon", aria_hidden: "true", "qr_code_2" } " Capturar fotos com o celular" }
+            summary { span { class: "icon", aria_hidden: "true", "qr_code_scanner" } " Capturar fotos com o celular" }
             div { class: "qr-body",
                 crate::ui::Qr { value: format!("{b}/os/upload/{token}"), size: 180, label: "QR Code para enviar fotos desta OS" }
                 div {
@@ -204,7 +204,7 @@ pub fn QuickUpload(token: String) -> Element {
             match &*data.read() {
                 None => rsx! { crate::ui::Loading {} },
                 Some(Err(e)) => rsx! { p { class: "error", "{crate::ui::clean_err(&e)}" } },
-                Some(Ok(None)) => rsx! { section { class: "card", h1 { "Link inválido" } } },
+                Some(Ok(None)) => rsx! { crate::ui::InvalidLink { text: "Este link não existe mais ou foi digitado errado. Confira com a loja." } },
                 Some(Ok(Some(os))) => rsx! {
                     section { class: "card",
                         h1 { "Fotos da OS #{os.os_number.unwrap_or_default()}" }

@@ -76,6 +76,7 @@ pub fn Quotes() -> Element {
     let mut part = use_signal(|| (false, String::new(), 0.0f64, None::<String>));
     let suppliers = use_resource(|| crate::contacts::list_contacts("SUPPLIER".into()));
     let mut error = use_signal(|| None::<String>);
+    let confirm = crate::ui::use_confirm();
     let mut search = use_signal(String::new);
 
     let create = move |e: FormEvent| async move {
@@ -109,8 +110,7 @@ pub fn Quotes() -> Element {
     rsx! {
         main { class: "page",
             header { class: "page-head",
-                h1 { "Orçamentos" }
-                button { class: "desktop-only", onclick: move |_| new.set(Some(NewOs::default())), "+ Novo Orçamento" }
+                div { h1 { "Orçamentos" } p { class: "muted sub", "Crie um orçamento rápido, envie o link e, quando o cliente aprovar, a OS é gerada automaticamente." } }
             }
             button { class: "fab", aria_label: "Novo Orçamento", onclick: move |_| new.set(Some(NewOs::default())),
                 span { class: "icon", aria_hidden: "true", "add" } span { "Novo Orçamento" } }
@@ -230,21 +230,22 @@ pub fn Quotes() -> Element {
                     }
                     ul { class: "os-list",
                         for q in shown {
-                            li { key: "{q.id}", class: "card",
-                                div { class: "os-head",
-                                    Link { to: Route::OsDetail { id: q.id.clone() }, strong { "#{q.os_number.unwrap_or_default()} · {q.client_name}" } }
-                                    span { class: "price", "{brl(q.total_price)}" }
+                            li { key: "{q.id}", class: "card quote-card",
+                                div { class: "between",
+                                    span { class: "cat-pill", "OS #{q.os_number.unwrap_or_default()}" }
+                                    strong { class: "price", "{brl(q.total_price)}" }
                                 }
-                                p { "{q.device_model}" }
-                                if let Some(d) = &q.defect_reported { p { class: "muted", "{d}" } }
+                                Link { class: "quote-title", to: Route::OsDetail { id: q.id.clone() }, strong { "{q.client_name}" } }
+                                p { class: "quote-device", span { class: "icon", aria_hidden: "true", "smartphone" } "{q.device_model}" }
+                                if let Some(d) = q.defect_reported.as_ref().filter(|d| !d.trim().is_empty()) { p { class: "muted small clamp2", "{d}" } }
+                                div { class: "card-actions",
                                 if filter() == "waiting" && !base_url.is_empty() {
                                     if let Some(phone) = q.client_phone.as_ref().filter(|p| !p.trim().is_empty()) {
-                                        a { class: "btn", target: "_blank", rel: "noopener noreferrer",
+                                        a { class: "btn secondary small grow", target: "_blank", rel: "noopener noreferrer",
                                             href: "https://wa.me/{wa_phone(phone)}?text={url_encode(&share_message(&base_url, q))}",
-                                            "Enviar no WhatsApp" }
+                                            span { class: "icon", aria_hidden: "true", "chat" } "Enviar" }
                                     }
                                 }
-                                div { class: "quote-actions",
                                     if let Some(tk) = q.public_token.clone().filter(|_| !base_url.is_empty()) {
                                         button { r#type: "button", class: "round", title: "Copiar link do orçamento", aria_label: "Copiar link do orçamento #{q.os_number.unwrap_or_default()}",
                                             onclick: {
@@ -258,16 +259,17 @@ pub fn Quotes() -> Element {
                                     if filter() != "approved" {
                                         button { r#type: "button", class: "round danger", title: "Excluir orçamento", aria_label: "Excluir orçamento #{q.os_number.unwrap_or_default()}",
                                             onclick: {
-                                                let (id, n) = (q.id.clone(), q.os_number.unwrap_or_default());
+                                                let (id, text) = (q.id.clone(), format!("Excluir o orçamento de {} ({})? Esta ação não pode ser desfeita.", q.client_name, q.device_model));
                                                 move |_| {
                                                     let id = id.clone();
-                                                    spawn(async move {
-                                                        let ok = document::eval(&format!("return confirm('Excluir o orçamento #{n}? Isso não pode ser desfeito.');")).await.ok().and_then(|v| v.as_bool()) == Some(true);
-                                                        if !ok { return; }
-                                                        match api::delete_service_order(id).await {
-                                                            Ok(()) => { error.set(None); list.restart(); }
-                                                            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
-                                                        }
+                                                    confirm.delete("Excluir orçamento", text.clone(), move || {
+                                                        let id = id.clone();
+                                                        spawn(async move {
+                                                            match api::delete_service_order(id).await {
+                                                                Ok(()) => { error.set(None); list.restart(); }
+                                                                Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+                                                            }
+                                                        });
                                                     });
                                                 }
                                             },
@@ -325,10 +327,30 @@ pub fn Board() -> Element {
     let mut show_rejected = use_signal(|| false);
     let mut dragging = use_signal(|| None::<String>);
     let mut over = use_signal(|| None::<&'static str>);
-    let move_to = move |(id, to): (String, String)| async move {
-        match api::change_status(id, to).await {
-            Ok(()) => data.restart(),
-            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+    let confirm = crate::ui::use_confirm();
+    // Reprovar ou tirar uma OS de Entregue pede confirmação, como no TS
+    let move_to = move |(id, to): (String, String)| {
+        let card = match &*data.peek() {
+            Some(Ok(all)) => all.iter().find(|o| o.id == id).map(|o| (o.status.clone(), o.os_number.unwrap_or_default(), o.client_name.clone())),
+            _ => None,
+        };
+        let target = to.clone();
+        let go = move || {
+            let (id, to) = (id.clone(), target.clone());
+            spawn(async move {
+                match api::change_status(id, to).await {
+                    Ok(()) => data.restart(),
+                    Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+                }
+            });
+        };
+        match card {
+            Some((from, _, _)) if from == to => {}
+            Some((_, n, client)) if to == "Reprovado" => confirm.ask("Reprovar esta OS?",
+                format!("A OS #{n} de {client} será marcada como Reprovada e arquivada na coluna final."), "Reprovar OS", crate::ui::Tone::Warning, go),
+            Some((from, n, _)) if from == "Entregue" => confirm.ask("OS já entregue",
+                format!("A OS #{n} já foi entregue ao cliente. Deseja realmente movê-la para \"{to}\"?"), "Mover assim mesmo", crate::ui::Tone::Warning, go),
+            _ => go(),
         }
     };
     let today = crate::ui::today_iso();
@@ -390,7 +412,7 @@ pub fn Board() -> Element {
                                             ondrop: move |e| {
                                                 e.prevent_default();
                                                 over.set(None);
-                                                if let Some(id) = dragging.take() { spawn(move_to((id, col.to_string()))); }
+                                                if let Some(id) = dragging.take() { move_to((id, col.to_string())); }
                                             },
                                             div { class: "col-head",
                                                 span { class: "dot {dot}" }
@@ -427,7 +449,7 @@ pub fn Board() -> Element {
                                                             }
                                                             if col != "Entregue" {
                                                                 select { class: "move", aria_label: "Mover OS #{os.os_number.unwrap_or_default()}", value: "",
-                                                                    onchange: { let id = os.id.clone(); move |e: FormEvent| { if !e.value().is_empty() { spawn(move_to((id.clone(), e.value()))); } } },
+                                                                    onchange: { let id = os.id.clone(); move |e: FormEvent| { if !e.value().is_empty() { move_to((id.clone(), e.value())); } } },
                                                                     option { value: "", "Mover para…" }
                                                                     for s in BOARD.iter().filter(|s| **s != col && **s != "Entregue") { option { value: *s, "{s}" } }
                                                                 }
@@ -465,6 +487,7 @@ pub struct PartOrder {
     pub client_name: Option<String>,
     pub supplier_name: Option<String>,
     pub supplier_phone: Option<String>,
+    pub device_model: Option<String>,
     pub is_relevant: Option<bool>,
 }
 
@@ -473,7 +496,7 @@ pub struct PartOrder {
 pub async fn list_part_orders() -> Result<Vec<PartOrder>, ServerFnError> {
     let rows: Vec<PartOrder> = crate::api::db::Db::new().await?
         .get("part_orders_list", &[
-            ("select", "id,os_id,supplier_id,description,quantity,unit_cost,total_cost,status,payment_id,os_number,client_name,supplier_name,supplier_phone,is_relevant".into()),
+            ("select", "id,os_id,supplier_id,description,quantity,unit_cost,total_cost,status,payment_id,os_number,client_name,supplier_name,supplier_phone,device_model,is_relevant".into()),
             ("status", "neq.canceled".into()),
             ("or", "(status.neq.received,payment_id.is.null)".into()),
             ("order", "created_at.asc".into()),
@@ -483,15 +506,31 @@ pub async fn list_part_orders() -> Result<Vec<PartOrder>, ServerFnError> {
 }
 
 #[server]
-pub async fn update_part(id: String, status: String, supplier_id: Option<String>, unit_cost: f64) -> Result<(), ServerFnError> {
+pub async fn update_part(id: String, status: String, supplier_id: Option<String>, unit_cost: f64, quantity: i64) -> Result<(), ServerFnError> {
     use crate::api::{db::*, sb::fail};
-    if !matches!(status.as_str(), "requested" | "ordered" | "received" | "canceled") || !money_ok(unit_cost) {
+    if !matches!(status.as_str(), "requested" | "ordered" | "received" | "canceled") || !money_ok(unit_cost) || !(1..=10_000).contains(&quantity) {
         return Err(fail("Dados inválidos."));
     }
     if let Some(s) = &supplier_id {
         check_id(s)?;
     }
-    Db::new().await?.patch("part_orders", &id, &serde_json::json!({ "status": status, "supplier_id": supplier_id, "unit_cost": unit_cost })).await
+    Db::new().await?.patch("part_orders", &id, &serde_json::json!({ "status": status, "supplier_id": supplier_id, "unit_cost": unit_cost, "quantity": quantity })).await
+}
+
+/// "Pedir no WhatsApp": marca as peças como pedidas a este fornecedor, de uma vez.
+#[server]
+pub async fn order_parts(ids: Vec<String>, supplier_id: String) -> Result<(), ServerFnError> {
+    use crate::api::{db::*, sb::fail};
+    if ids.is_empty() || ids.len() > 200 {
+        return Err(fail("Escolha as peças."));
+    }
+    for id in ids.iter().chain([&supplier_id]) {
+        check_id(id)?;
+    }
+    Db::new().await?
+        .patch_where("part_orders", &[("id", format!("in.({})", ids.join(","))), ("status", "eq.requested".into())],
+            &serde_json::json!({ "status": "ordered", "supplier_id": supplier_id }))
+        .await
 }
 
 #[server]
@@ -559,132 +598,225 @@ pub fn part_debts(items: &[PartOrder]) -> Vec<(Option<String>, String, Vec<Strin
 pub fn Parts() -> Element {
     let mut list = use_resource(list_part_orders);
     let suppliers = use_resource(|| crate::contacts::list_contacts("SUPPLIER".into()));
+    let me = use_resource(crate::layout::me);
     let mut desc = use_signal(String::new);
-    let mut cost = use_signal(|| 0.0f64);
+    let mut cost = use_signal(String::new);
     let mut editing = use_signal(|| None::<PartOrder>);
-    let mut pay_for = use_signal(|| None::<(String, Vec<String>, f64)>);
+    let mut pay_for = use_signal(|| None::<(String, Vec<PartOrder>, f64)>);
     let mut method = use_signal(|| "pix".to_string());
+    let mut wa_open = use_signal(|| false);
+    let mut wa_supplier = use_signal(String::new);
+    let mut arrived_open = use_signal(|| false);
+    // Aviso com "Desfazer" depois de mudar o status (o número evita esconder um aviso mais novo)
+    let mut undo = use_signal(|| None::<(u32, String, Option<PartOrder>)>);
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
+    let confirm = crate::ui::use_confirm();
 
-    let update = move |p: PartOrder| async move {
-        match update_part(p.id, p.status, p.supplier_id, p.unit_cost).await {
-            Ok(()) => list.restart(),
-            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+    let save = move |p: PartOrder| async move {
+        match update_part(p.id, p.status, p.supplier_id, p.unit_cost, p.quantity).await {
+            Ok(()) => { error.set(None); list.restart(); true }
+            Err(e) => { error.set(Some(crate::ui::clean_err(&e))); false }
         }
+    };
+    let mut notify = move |text: String, before: Option<PartOrder>| {
+        let n = undo.peek().as_ref().map_or(0, |u| u.0) + 1;
+        undo.set(Some((n, text, before)));
+        spawn(async move {
+            let _ = document::eval("await new Promise(r => setTimeout(r, 6000)); return 1;").await;
+            if undo.peek().as_ref().map(|u| u.0) == Some(n) { undo.set(None); }
+        });
+    };
+    let advance = move |p: PartOrder| {
+        let Some(next) = next_part_status(&p.status) else { return };
+        let before = p.clone();
+        let mut after = p.clone();
+        after.status = next.into();
+        spawn(async move {
+            if save(after).await {
+                let text = match (next, before.os_number) {
+                    ("received", Some(n)) => format!("{}: recebida. A OS #{n} volta para a bancada quando todas chegarem.", before.description),
+                    ("received", None) => format!("{}: recebida.", before.description),
+                    _ => format!("{}: marcada como pedida.", before.description),
+                };
+                notify(text, Some(before));
+            }
+        });
     };
     let add = move |e: FormEvent| async move {
         e.prevent_default();
         if desc().trim().is_empty() || busy() { return; }
         busy.set(true);
-        match create_part(desc(), 1, cost(), None, None).await {
-            Ok(()) => { desc.set(String::new()); cost.set(0.0); list.restart(); }
+        let c = parse_money(&cost()).max(0.0);
+        match create_part(desc(), 1, c, None, None).await {
+            Ok(()) => { desc.set(String::new()); cost.set(String::new()); error.set(None); list.restart(); }
+            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+        }
+        busy.set(false);
+        document::eval("document.getElementById('fx-new-part')?.focus()");
+    };
+    let pay = move |_| async move {
+        let Some((_, parts, total)) = pay_for() else { return };
+        busy.set(true);
+        match pay_supplier(parts.iter().map(|p| p.id.clone()).collect(), method()).await {
+            Ok(()) => { pay_for.set(None); error.set(None); list.restart(); notify(format!("Pagamento de {} registrado no caixa.", brl(total)), None); }
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
         busy.set(false);
     };
-    let pay = move |_| async move {
-        let Some((_, ids, _)) = pay_for() else { return };
-        match pay_supplier(ids, method()).await {
-            Ok(()) => { pay_for.set(None); list.restart(); }
-            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
-        }
-    };
+
     let sups = match &*suppliers.read() { Some(Ok(s)) => s.clone(), _ => vec![] };
+    let with_phone: Vec<_> = sups.iter().filter(|s| s.phone.as_deref().is_some_and(|p| !p.trim().is_empty())).cloned().collect();
+    let store = match &*me.read() { Some(Ok(m)) => m.store.clone(), _ => String::new() };
     let items = match &*list.read() { Some(Ok(i)) => i.clone(), _ => vec![] };
     let debts = part_debts(&items);
     let owed: f64 = debts.iter().map(|d| d.3).sum();
     let count = |s: &str| items.iter().filter(|p| p.status == s).count();
+    let to_request: Vec<PartOrder> = items.iter().filter(|p| p.status == "requested").cloned().collect();
 
     let row = move |p: PartOrder| {
         let next = next_part_status(&p.status);
         let (cls, icon) = match p.status.as_str() { "received" => ("tick done", "check"), "ordered" => ("tick going", "local_shipping"), _ => ("tick", "check") };
-        let context = match p.os_number { Some(n) => [Some(format!("OS #{n}")), p.client_name.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · "), None => "Para estoque".into() };
+        let context = match p.os_number {
+            Some(n) => [Some(format!("OS #{n}")), p.client_name.clone(), p.device_model.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "),
+            None => "Para estoque".into(),
+        };
+        let paid = p.payment_id.is_some();
         rsx! {
             div { key: "{p.id}", class: "todo-row",
                 button { class: "{cls}", disabled: next.is_none(),
                     aria_label: if next == Some("ordered") { "Marcar como pedida: {p.description}" } else if next.is_some() { "Marcar como recebida: {p.description}" } else { "Recebida" },
-                    onclick: { let p = p.clone(); move |_| { if let Some(n) = next { let mut p = p.clone(); p.status = n.into(); spawn(update(p)); } } },
+                    onclick: { let p = p.clone(); move |_| advance(p.clone()) },
                     span { class: "icon", aria_hidden: "true", "{icon}" } }
                 div { class: "todo-text",
                     p { class: if p.status == "received" { "strike" } else { "" },
                         if p.quantity > 1 { span { class: "accent", "{p.quantity}× " } }
                         "{p.description}" }
-                    small { class: "muted", "{context}" if let Some(s) = &p.supplier_name { " · {s}" } if p.payment_id.is_some() { " · pago" } }
+                    small { class: "muted", "{context}" if let Some(s) = &p.supplier_name { " · {s}" } if paid { " · pago" } }
                 }
-                span { class: "todo-cost", "{brl(p.unit_cost * p.quantity as f64)}" }
-                button { class: "round", aria_label: "Mais opções de {p.description}", onclick: { let p = p.clone(); move |_| editing.set(Some(p.clone())) },
-                    span { class: "icon", aria_hidden: "true", "more_horiz" } }
+                label { class: if p.unit_cost > 0.0 { "cost-field" } else { "cost-field empty" },
+                    span { aria_hidden: "true", "R$" }
+                    input { inputmode: "decimal", placeholder: "0,00", disabled: paid, aria_label: "Custo de {p.description}",
+                        value: if p.unit_cost > 0.0 { format!("{:.2}", p.unit_cost).replace('.', ",") } else { String::new() },
+                        onfocus: move |_| { document::eval("document.activeElement?.select?.()"); },
+                        onkeydown: move |e| { if e.key() == Key::Enter { document::eval("document.activeElement?.blur()"); } },
+                        onchange: { let p = p.clone(); move |e: FormEvent| {
+                            let v = parse_money(&e.value()).max(0.0);
+                            if (v - p.unit_cost).abs() >= 0.005 { let mut p = p.clone(); p.unit_cost = v; spawn(async move { save(p).await; }); }
+                        } } }
+                }
+                button { class: "round", title: "Mais opções", aria_label: "Mais opções de {p.description}", onclick: { let p = p.clone(); move |_| editing.set(Some(p.clone())) },
+                    span { class: "icon", aria_hidden: "true", "more_vert" } }
             }
         }
     };
 
     rsx! {
-        main { class: "page narrow",
+        main { class: "page wide parts-page",
             header { class: "page-head",
                 div { h1 { "Encomendas" }
-                    p { class: "muted sub",
-                        if list.read().is_none() { "Carregando…" } else { "{count(\"requested\")} para pedir · {count(\"ordered\")} a caminho" if owed > 0.0 { " · {brl(owed)} a pagar" } }
-                    }
+                    p { class: "muted sub", "Peças para pedir, a caminho e o que falta pagar aos fornecedores." }
                 }
             }
-            form { class: "quick-add", onsubmit: add,
-                div { class: "searchbar",
-                    span { class: "icon", aria_hidden: "true", "add" }
-                    input { placeholder: "Adicionar peça… (ex.: Tela iPhone 11)", aria_label: "Nova peça", maxlength: 200, value: desc, oninput: move |e| desc.set(e.value()) }
-                }
-                input { class: "cost", inputmode: "decimal", placeholder: "R$ custo", aria_label: "Custo da nova peça",
-                    oninput: move |e| cost.set(e.value().replace(',', ".").parse().unwrap_or(0.0)) }
-                button { r#type: "submit", aria_label: "Adicionar", disabled: desc().trim().is_empty() || busy(),
-                    span { class: "icon", aria_hidden: "true", if busy() { "hourglass_top" } else { "arrow_upward" } } }
-            }
-            ErrorMsg { error: error() }
-            match &*list.read() {
-                None => rsx! { div { class: "card skeleton" } },
-                Some(Err(e)) => rsx! { p { class: "error", "Não foi possível carregar as encomendas. {crate::ui::clean_err(&e)}" } },
-                Some(Ok(all)) if all.is_empty() => rsx! {
-                    div { class: "empty-state card",
-                        span { class: "icon", aria_hidden: "true", "checklist" }
-                        h3 { "Nenhuma peça na lista" }
-                        p { "Adicione uma peça acima, ou marque a peça como encomenda na OS — ela aparece aqui sozinha." }
+            div { class: "parts-layout",
+                div { class: "parts-main",
+                    form { class: "quick-add", onsubmit: add,
+                        div { class: "searchbar",
+                            span { class: "icon", aria_hidden: "true", "add" }
+                            input { id: "fx-new-part", placeholder: "Adicionar peça… (ex.: Tela iPhone 11)", aria_label: "Nova peça", maxlength: 200, value: desc, oninput: move |e| desc.set(e.value()) }
+                        }
+                        input { class: "cost", inputmode: "decimal", placeholder: "R$ custo", aria_label: "Custo da nova peça", value: cost, oninput: move |e| cost.set(e.value()) }
+                        button { r#type: "submit", aria_label: "Adicionar", disabled: desc().trim().is_empty() || busy(),
+                            span { class: "icon", aria_hidden: "true", if busy() { "hourglass_top" } else { "arrow_upward" } } }
                     }
-                },
-                Some(Ok(all)) => rsx! {
-                    for (status, title, hint) in [("requested", "Para pedir", "toque no círculo quando pedir"), ("ordered", "A caminho", "toque no círculo quando chegar")] {
-                        if all.iter().any(|p| p.status == status) {
-                            section { key: "{status}", class: "todo-sec",
-                                div { class: "between", h2 { "{title} " span { class: "count", "{count(status)}" } } small { class: "muted", "{hint}" } }
-                                div { class: "card flush", for p in all.iter().filter(|p| p.status == status).cloned() { {row(p)} } }
+                    ErrorMsg { error: error() }
+                    match &*list.read() {
+                        None => rsx! { div { class: "card skeleton" } },
+                        Some(Err(e)) => rsx! { p { class: "error", "Não foi possível carregar as encomendas. {crate::ui::clean_err(&e)}" } },
+                        Some(Ok(all)) if all.is_empty() => rsx! {
+                            div { class: "empty-state card",
+                                span { class: "icon", aria_hidden: "true", "checklist" }
+                                h3 { "Nenhuma peça na lista" }
+                                p { "Adicione uma peça acima, ou marque a peça como encomenda na OS — ela aparece aqui sozinha." }
                             }
-                        }
+                        },
+                        Some(Ok(all)) => rsx! {
+                            if !to_request.is_empty() {
+                                section { class: "todo-sec",
+                                    div { class: "sec-head",
+                                        h2 { "Para pedir " span { class: "count", "{to_request.len()}" } }
+                                        small { class: "muted hint", "toque no círculo quando pedir" }
+                                        if !with_phone.is_empty() {
+                                            button { r#type: "button", class: "text-btn", onclick: { let first = with_phone[0].id.clone(); move |_| { wa_supplier.set(first.clone()); wa_open.set(true); } },
+                                                span { class: "icon", aria_hidden: "true", "chat" } "Pedir no WhatsApp" }
+                                        }
+                                    }
+                                    div { class: "card flush", for p in to_request.iter().cloned() { {row(p)} } }
+                                }
+                            }
+                            if all.iter().any(|p| p.status == "ordered") {
+                                section { class: "todo-sec",
+                                    div { class: "sec-head",
+                                        h2 { "A caminho " span { class: "count", "{count(\"ordered\")}" } }
+                                        small { class: "muted hint", "toque no círculo quando chegar" }
+                                    }
+                                    div { class: "card flush", for p in all.iter().filter(|p| p.status == "ordered").cloned() { {row(p)} } }
+                                }
+                            }
+                            if all.iter().any(|p| p.status == "received") {
+                                section { class: "todo-sec",
+                                    div { class: "sec-head",
+                                        button { r#type: "button", class: "sec-toggle", aria_expanded: arrived_open(), onclick: move |_| arrived_open.toggle(),
+                                            span { class: if arrived_open() { "icon chev open" } else { "icon chev" }, aria_hidden: "true", "chevron_right" }
+                                            h2 { "Chegaram " span { class: "count", "{count(\"received\")}" } }
+                                        }
+                                    }
+                                    if arrived_open() {
+                                        div { class: "card flush", for p in all.iter().filter(|p| p.status == "received").cloned() { {row(p)} } }
+                                    }
+                                }
+                            }
+                        },
                     }
-                    if all.iter().any(|p| p.status == "received") {
-                        details { class: "todo-sec",
-                            summary { h2 { "Chegaram " span { class: "count", "{count(\"received\")}" } } }
-                            div { class: "card flush", for p in all.iter().filter(|p| p.status == "received").cloned() { {row(p)} } }
-                        }
+                }
+                aside { class: "parts-side",
+                    div { class: "parts-kpis",
+                        div { class: "card kpi", span { class: "muted small", "Para pedir" } strong { "{count(\"requested\")}" } }
+                        div { class: "card kpi", span { class: "muted small", "A caminho" } strong { "{count(\"ordered\")}" } }
+                        div { class: "card kpi", span { class: "muted small", "A pagar" } strong { class: if owed > 0.0 { "warn" } else { "" }, "{brl(owed)}" } }
                     }
                     if !debts.is_empty() {
                         section { class: "todo-sec",
-                            div { class: "between", h2 { "A pagar" } strong { "{brl(owed)}" } }
+                            div { class: "sec-head", h2 { "A pagar" } strong { class: "push", "{brl(owed)}" } }
                             div { class: "card flush",
                                 for (sid, name, ids, total) in debts.clone() {
                                     div { key: "{name}", class: "todo-row",
                                         span { class: "icon tile", aria_hidden: "true", "store" }
                                         div { class: "todo-text",
                                             p { "{name}" }
-                                            small { class: "muted", "{ids.len()} peça(s)" if sid.is_none() { " · escolha o fornecedor no ⋯ de cada peça" } }
+                                            small { class: "muted", "{ids.len()} peça(s)" if sid.is_none() { " · escolha o fornecedor no ⋮ de cada peça" } }
                                         }
-                                        strong { "{brl(total)}" }
+                                        strong { class: "todo-cost", "{brl(total)}" }
                                         if sid.is_some() {
-                                            button { class: "small", onclick: { let (name, ids) = (name.clone(), ids.clone()); move |_| { method.set("pix".into()); pay_for.set(Some((name.clone(), ids.clone(), total))) } }, "Pagar" }
+                                            button { class: "small", onclick: {
+                                                let (name, parts) = (name.clone(), items.iter().filter(|p| ids.contains(&p.id)).cloned().collect::<Vec<_>>());
+                                                move |_| { method.set("pix".into()); pay_for.set(Some((name.clone(), parts.clone(), total))) }
+                                            }, "Pagar" }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                },
+                }
+            }
+            if let Some((n, text, before)) = undo() {
+                div { key: "{n}", class: "snackbar", role: "status",
+                    span { "{text}" }
+                    if let Some(b) = before {
+                        button { r#type: "button", class: "text-btn", onclick: move |_| { undo.set(None); let b = b.clone(); spawn(async move { save(b).await; }); }, "Desfazer" }
+                    }
+                }
             }
             if let Some(p) = editing() {
                 div { class: "modal-scrim", onclick: move |_| editing.set(None) }
@@ -693,44 +825,100 @@ pub fn Parts() -> Element {
                     if let Some(os) = p.os_id.clone() {
                         Link { class: "link-accent", to: Route::OsDetail { id: os }, "Abrir OS #{p.os_number.unwrap_or_default()} →" }
                     }
-                    label { "Fornecedor"
-                        select { value: p.supplier_id.clone().unwrap_or_default(),
-                            onchange: move |e| editing.write().as_mut().unwrap().supplier_id = Some(e.value()).filter(|v| !v.is_empty()),
-                            option { value: "", "—" }
-                            for s in sups.iter() { option { value: "{s.id}", "{s.name}" } }
+                    div { class: "qty-supplier",
+                        crate::ui::Number { label: "Quantidade", value: p.quantity, on_input: move |v: i64| editing.write().as_mut().unwrap().quantity = v.max(1) }
+                        label { "Fornecedor"
+                            select { value: p.supplier_id.clone().unwrap_or_default(),
+                                onchange: move |e| editing.write().as_mut().unwrap().supplier_id = Some(e.value()).filter(|v| !v.is_empty()),
+                                option { value: "", "Sem fornecedor" }
+                                for s in sups.iter() { option { value: "{s.id}", "{s.name}" } }
+                            }
                         }
                     }
-                    Money { label: "Custo unitário", value: p.unit_cost, on_input: move |v| editing.write().as_mut().unwrap().unit_cost = v }
+                    if sups.is_empty() { p { class: "muted small", "Cadastre fornecedores em Clientes e Fornecedores." } }
                     if p.payment_id.is_some() { p { class: "muted small", "Esta peça já foi paga ao fornecedor." } }
-                    if let Some(phone) = p.supplier_phone.as_ref().filter(|_| p.status == "requested") {
-                        a { class: "btn secondary", target: "_blank", rel: "noopener noreferrer", href: supplier_wa(phone, &p), "Pedir no WhatsApp" }
-                    }
-                    button { onclick: move |_| { if let Some(p) = editing.take() { spawn(update(p)); } }, "Salvar" }
+                    button { onclick: move |_| { if let Some(p) = editing.peek().clone() { spawn(async move { if save(p).await { editing.set(None); } }); } }, "Salvar" }
                     if p.payment_id.is_none() {
-                        button { class: "link danger", onclick: move |_| { if let Some(mut p) = editing.take() { p.status = "canceled".into(); spawn(update(p)); } }, "Remover da lista" }
+                        button { class: "link danger", onclick: move |_| {
+                            let Some(p) = editing.peek().clone() else { return };
+                            let text = if p.os_id.is_some() { "A peça deixa de ser encomenda na OS." } else { "A peça sai da lista." };
+                            confirm.ask(format!("Remover \"{}\"?", p.description), text, "Remover", crate::ui::Tone::Danger, move || {
+                                let mut p = p.clone();
+                                editing.set(None);
+                                p.status = "canceled".into();
+                                spawn(async move { save(p).await; });
+                            });
+                        }, "Remover da lista" }
                     }
                 }
             }
-            if let Some((name, _, total)) = pay_for() {
+            if wa_open() {
+                div { class: "modal-scrim", onclick: move |_| wa_open.set(false) }
+                div { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Pedir no WhatsApp",
+                    h2 { "Pedir no WhatsApp" }
+                    label { "Fornecedor"
+                        select { value: wa_supplier(), onchange: move |e| wa_supplier.set(e.value()),
+                            for s in with_phone.iter() { option { value: "{s.id}", "{s.name}" } }
+                        }
+                    }
+                    div { class: "parts-summary",
+                        for o in to_request.iter() {
+                            p { key: "{o.id}", "• {o.quantity}× {o.description}" if let Some(m) = o.device_model.as_ref().filter(|m| !m.is_empty()) { " ({m})" } }
+                        }
+                    }
+                    p { class: "muted small", "Abre a conversa com a lista pronta e marca as peças como pedidas." }
+                    if let Some(s) = with_phone.iter().find(|s| s.id == wa_supplier()) {
+                        a { class: "btn wa-order", target: "_blank", rel: "noopener noreferrer",
+                            href: supplier_wa(s.phone.as_deref().unwrap_or_default(), &store, &to_request),
+                            onclick: {
+                                let (sid, name, ids) = (s.id.clone(), s.name.clone(), to_request.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
+                                move |_| {
+                                    let (sid, name, ids) = (sid.clone(), name.clone(), ids.clone());
+                                    spawn(async move {
+                                        match order_parts(ids.clone(), sid).await {
+                                            Ok(()) => { wa_open.set(false); list.restart(); notify(format!("{} peça(s) marcadas como pedidas para {name}.", ids.len()), None); }
+                                            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+                                        }
+                                    });
+                                }
+                            },
+                            span { class: "icon", aria_hidden: "true", "chat" } " Abrir WhatsApp" }
+                    }
+                }
+            }
+            if let Some((name, parts, total)) = pay_for() {
                 div { class: "modal-scrim", onclick: move |_| pay_for.set(None) }
                 div { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Pagar fornecedor",
                     h2 { "Pagar {name}" }
-                    p { "Total: " strong { "{brl(total)}" } }
-                    div { class: "chips", role: "radiogroup", aria_label: "Forma de pagamento",
-                        for (k, l) in METHODS {
-                            button { role: "radio", aria_checked: method() == k, class: if method() == k { "chip active" } else { "chip" }, onclick: move |_| method.set(k.into()), "{l}" }
+                    div { class: "parts-summary rows",
+                        for o in parts.iter() {
+                            div { key: "{o.id}",
+                                span { if o.quantity > 1 { "{o.quantity}× " } "{o.description}" if let Some(n) = o.os_number { span { class: "muted", " · OS #{n}" } } }
+                                strong { "{brl(o.total_cost.unwrap_or(o.unit_cost * o.quantity as f64))}" }
+                            }
                         }
                     }
-                    p { class: "muted small", "A saída é lançada no caixa aberto." }
-                    button { onclick: pay, "Registrar pagamento" }
+                    div { class: "pay-grid", role: "radiogroup", aria_label: "Forma de pagamento",
+                        for (k, l) in METHODS {
+                            button { r#type: "button", role: "radio", aria_checked: method() == k, class: if method() == k { "pay-opt active" } else { "pay-opt" }, onclick: move |_| method.set(k.into()),
+                                span { class: "icon", aria_hidden: "true", match k { "pix" => "qr_code_scanner", "cash" => "payments", "debit" => "account_balance_wallet", _ => "add_card" } }
+                                "{l}" }
+                        }
+                    }
+                    p { class: "muted small", "Sai do caixa aberto como “Compra de Peças”, em um lançamento só." }
+                    button { disabled: busy(), onclick: pay, if busy() { "Pagando…" } else { "Pagar {brl(total)}" } }
                 }
             }
         }
     }
 }
 
-fn supplier_wa(phone: &str, p: &PartOrder) -> String {
-    let text = format!("Olá! Gostaria de pedir: {}x {}", p.quantity, p.description);
+/// Mensagem do pedido ao fornecedor, igual à do TS.
+fn supplier_wa(phone: &str, store: &str, parts: &[PartOrder]) -> String {
+    let lines: Vec<String> = parts.iter()
+        .map(|o| format!("• {}x {}{}", o.quantity, o.description, o.device_model.as_ref().filter(|m| !m.is_empty()).map(|m| format!(" ({m})")).unwrap_or_default()))
+        .collect();
+    let text = format!("Olá! Aqui é da {}. Gostaria de pedir:\n{}\n\nObrigado!", if store.is_empty() { "loja" } else { store }, lines.join("\n"));
     format!("https://wa.me/{}?text={}", wa_phone(phone), url_encode(&text))
 }
 
@@ -740,7 +928,7 @@ mod parts_tests {
     fn p(id: &str, sup: Option<&str>, status: &str, cost: f64, paid: bool) -> PartOrder {
         PartOrder { id: id.into(), os_id: None, supplier_id: sup.map(Into::into), description: "Tela".into(), quantity: 1, unit_cost: cost,
             total_cost: None, status: status.into(), payment_id: paid.then(|| "x".into()), os_number: None, client_name: None,
-            supplier_name: sup.map(|s| s.to_uppercase()), supplier_phone: None, is_relevant: None }
+            supplier_name: sup.map(|s| s.to_uppercase()), supplier_phone: None, device_model: None, is_relevant: None }
     }
     #[test]
     fn dividas() {

@@ -26,11 +26,9 @@ impl Product {
     }
 }
 
-pub const PRODUCT_COLS: &str = "id,name,category,barcode,price_cost,price_sell,stock_quantity,min_stock,for_sale_pdv,destination";
-
 #[server]
 pub async fn list_products() -> Result<Vec<Product>, ServerFnError> {
-    crate::api::db::Db::new().await?.get("products", &[("select", PRODUCT_COLS.into()), ("order", "name.asc".into())]).await
+    crate::api::db::Db::new().await?.get("products", &[("select", "*".into()), ("order", "name.asc".into())]).await
 }
 
 #[server]
@@ -48,14 +46,17 @@ pub async fn save_product(p: Product) -> Result<(), ServerFnError> {
         return Err(fail("Valores inválidos."));
     }
     let db = Db::new().await?;
-    let body = json!({
-        "name": p.name.trim(), "category": opt(&p.category), "barcode": opt(&p.barcode),
+    let mut body = json!({
+        "name": p.name.trim(), "category": opt(&p.category),
         "price_cost": nums[0], "price_sell": nums[1],
         "stock_quantity": p.stock_quantity.unwrap_or(0), "min_stock": p.min_stock.unwrap_or(0),
         "for_sale_pdv": p.for_sale_pdv.unwrap_or(true), "destination": p.destination.clone().unwrap_or_else(|| "sale".into()),
     });
+    // Só manda o código quando preenchido: há bancos sem a coluna barcode (o TS também lê com select *).
+    if p.barcode.as_deref().is_some_and(|b| !b.trim().is_empty()) {
+        body["barcode"] = json!(opt(&p.barcode));
+    }
     if p.id.is_empty() {
-        let mut body = body;
         body["user_id"] = json!(db.tenant().await?);
         db.insert::<serde_json::Value>("products", &body).await?;
     } else {
@@ -92,14 +93,20 @@ pub fn Inventory() -> Element {
         }
         busy.set(false);
     };
-    let remove = move |id: String| async move {
-        match delete_product(id).await {
-            Ok(()) => {
-                editing.set(None);
-                list.restart();
-            }
-            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
-        }
+    let confirm = crate::ui::use_confirm();
+    let remove = move |id: String| {
+        confirm.delete("Excluir produto?", "Essa ação não pode ser desfeita.", move || {
+            let id = id.clone();
+            spawn(async move {
+                match delete_product(id).await {
+                    Ok(()) => {
+                        editing.set(None);
+                        list.restart();
+                    }
+                    Err(err) => error.set(Some(crate::ui::clean_err(&err))),
+                }
+            });
+        });
     };
     let q = search().to_lowercase();
     let mut category = use_signal(String::new);
@@ -107,15 +114,10 @@ pub fn Inventory() -> Element {
     rsx! {
         main { class: "page",
             header { class: "page-head",
-                h1 { "Estoque" }
-                nav { class: "chips",
-                    Link { class: "chip active", to: crate::Route::Inventory {}, "Produtos" }
-                    Link { class: "chip", to: crate::Route::Services {}, "Serviços" }
-                }
-                button { class: "desktop-only", onclick: move |_| editing.set(Some(Product { for_sale_pdv: Some(true), destination: Some("sale".into()), ..Default::default() })), "+ Produto" }
+                div { h1 { "Estoque" } p { class: "muted sub", "Controle de produtos, peças de reposição e acessórios." } }
             }
             button { class: "fab", aria_label: "Novo produto", onclick: move |_| editing.set(Some(Product { for_sale_pdv: Some(true), destination: Some("sale".into()), ..Default::default() })),
-                span { class: "icon", aria_hidden: "true", "add" } span { "Novo" } }
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo Produto" } }
             if let Some(p) = editing() {
                 div { class: "modal-scrim", onclick: move |_| editing.set(None) }
                 form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Produto", onsubmit: save,
@@ -352,14 +354,19 @@ fn CatalogGroups(items: Vec<Template>, on_done: EventHandler<()>) -> Element {
             Err(e) => error.set(Some(crate::ui::clean_err(&e))),
         }
     };
-    let remove = move |line: String, model: Option<String>, n: usize| async move {
+    let confirm = crate::ui::use_confirm();
+    let remove = move |line: String, model: Option<String>, n: usize| {
         let name = model.clone().unwrap_or_else(|| if line.is_empty() { "Sem linha".into() } else { line.clone() });
-        let msg = format!("Excluir \"{name}\" e seus {n} serviço(s)? Isso não pode ser desfeito.");
-        if document::eval(&format!("return confirm({});", serde_json::to_string(&msg).unwrap_or_default())).await.ok().and_then(|v| v.as_bool()) != Some(true) { return; }
-        match delete_catalog_group(line, model).await {
-            Ok(()) => { error.set(None); on_done.call(()); }
-            Err(e) => error.set(Some(crate::ui::clean_err(&e))),
-        }
+        let title = if model.is_some() { "Excluir modelo?" } else { "Excluir linha?" };
+        confirm.delete(title, format!("\"{name}\" e seus {n} serviço(s) serão excluídos. Essa ação não pode ser desfeita."), move || {
+            let (line, model) = (line.clone(), model.clone());
+            spawn(async move {
+                match delete_catalog_group(line, model).await {
+                    Ok(()) => { error.set(None); on_done.call(()); }
+                    Err(e) => error.set(Some(crate::ui::clean_err(&e))),
+                }
+            });
+        });
     };
     rsx! {
         details { class: "card groups",
@@ -380,7 +387,7 @@ fn CatalogGroups(items: Vec<Template>, on_done: EventHandler<()>) -> Element {
                                         span { class: "icon", aria_hidden: "true", "edit" } }
                                 }
                                 button { r#type: "button", class: "round danger", aria_label: "Excluir Linha {label}", title: "Excluir Linha",
-                                    onclick: { let l = line.clone(); move |_| { spawn(remove(l.clone(), None, total)); } },
+                                    onclick: { let l = line.clone(); move |_| remove(l.clone(), None, total) },
                                     span { class: "icon", aria_hidden: "true", "delete" } }
                             }
                             for (model, n) in models.into_iter() {
@@ -391,7 +398,7 @@ fn CatalogGroups(items: Vec<Template>, on_done: EventHandler<()>) -> Element {
                                         onclick: { let (l, m) = (line.clone(), model.clone()); move |_| { spawn(rename(l.clone(), Some(m.clone()))); } },
                                         span { class: "icon", aria_hidden: "true", "edit" } }
                                     button { r#type: "button", class: "round danger", aria_label: "Excluir Modelo {model}", title: "Excluir Modelo",
-                                        onclick: { let (l, m) = (line.clone(), model.clone()); move |_| { spawn(remove(l.clone(), Some(m.clone()), n)); } },
+                                        onclick: { let (l, m) = (line.clone(), model.clone()); move |_| remove(l.clone(), Some(m.clone()), n) },
                                         span { class: "icon", aria_hidden: "true", "delete" } }
                                 }
                             }
@@ -425,30 +432,35 @@ pub fn Services() -> Element {
         }
         busy.set(false);
     };
-    let remove = move |id: String| async move {
-        match delete_template(id).await {
-            Ok(()) => {
-                editing.set(None);
-                list.restart();
-            }
-            Err(err) => error.set(Some(crate::ui::clean_err(&err))),
-        }
+    let confirm = crate::ui::use_confirm();
+    let remove = move |id: String| {
+        confirm.delete("Excluir serviço?", "Essa ação não pode ser desfeita.", move || {
+            let id = id.clone();
+            spawn(async move {
+                match delete_template(id).await {
+                    Ok(()) => {
+                        editing.set(None);
+                        list.restart();
+                    }
+                    Err(err) => error.set(Some(crate::ui::clean_err(&err))),
+                }
+            });
+        });
     };
     let q = search().to_lowercase();
 
     rsx! {
         main { class: "page",
             header { class: "page-head",
-                h1 { "Catálogo de serviços" }
-                nav { class: "chips",
-                    Link { class: "chip", to: crate::Route::Inventory {}, "Produtos" }
-                    Link { class: "chip active", to: crate::Route::Services {}, "Serviços" }
-                }
+                div { h1 { "Catálogo" } p { class: "muted sub", "Serviços e preços por linha e modelo." } }
                 crate::import::ImportButton { on_done: move |_| list.restart() }
-                button { onclick: move |_| editing.set(Some(Template { location_type: Some("shop".into()), ..Default::default() })), "+ Serviço" }
             }
+            crate::ui::CatalogTabs { films: false }
+            button { class: "fab", aria_label: "Novo Serviço", onclick: move |_| editing.set(Some(Template { location_type: Some("shop".into()), ..Default::default() })),
+                span { class: "icon", aria_hidden: "true", "add" } span { "Novo Serviço" } }
             if let Some(t) = editing() {
-                form { class: "card form", onsubmit: save,
+                div { class: "modal-scrim", onclick: move |_| editing.set(None) }
+                form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Serviço", onsubmit: save,
                     h2 { if t.id.is_empty() { "Novo serviço" } else { "Editar serviço" } }
                     div { class: "row",
                         Field { label: "Linha (ex.: iPhone)", value: s(&t.line_name), on_input: move |v| editing.write().as_mut().unwrap().line_name = Some(v) }
@@ -495,8 +507,11 @@ pub fn Services() -> Element {
                     }
                 }
             }
-            input { r#type: "search", class: "search", placeholder: "Buscar aparelho ou serviço", aria_label: "Buscar",
-                value: search, oninput: move |e| search.set(e.value()) }
+            div { class: "searchbar",
+                span { class: "icon", aria_hidden: "true", "search" }
+                input { r#type: "search", placeholder: "Buscar aparelho ou serviço", aria_label: "Buscar",
+                    value: search, oninput: move |e| search.set(e.value()) }
+            }
             match &*list.read() {
                 None => rsx! { crate::ui::Loading {} },
                 Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
@@ -542,7 +557,7 @@ mod groups_render_tests {
         let items = vec![t(Some("Apple"), "iPhone 11", "Tela"), t(Some("Apple"), "iPhone 11", "Bateria"), t(Some("Apple"), "iPhone 12", "Tela"), t(None, "Genérico", "Limpeza")];
         #[component]
         fn Root(items: Vec<Template>) -> Element {
-            rsx! { CatalogGroups { items, on_done: |_| {} } }
+            rsx! { crate::ui::ConfirmHost { CatalogGroups { items, on_done: |_| {} } } }
         }
         let mut dom = VirtualDom::new_with_props(Root, RootProps { items });
         dom.rebuild_in_place();

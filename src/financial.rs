@@ -313,6 +313,7 @@ pub fn Moves(#[props(default)] initial: Option<String>, on_done: Option<EventHan
 #[component]
 fn Fixed() -> Element {
     let mut list = use_resource(list_fixed);
+    let confirm = crate::ui::use_confirm();
     let mut editing = use_signal(|| None::<FixedExpense>);
     let mut pay_method = use_signal(|| "pix".to_string());
     let mut error = use_signal(|| None::<String>);
@@ -338,16 +339,19 @@ fn Fixed() -> Element {
     };
 
     rsx! {
-        div { class: "actions",
-            button { onclick: move |_| editing.set(Some(FixedExpense { recurrent: Some(true), due_day: Some(10), payment_method: Some("pix".into()), ..Default::default() })), "+ Despesa fixa" }
-            label { "Pagar com"
+        div { class: "toolbar",
+            button { class: "pill-btn", onclick: move |_| editing.set(Some(FixedExpense { recurrent: Some(true), due_day: Some(10), payment_method: Some("pix".into()), ..Default::default() })),
+                span { class: "icon", aria_hidden: "true", "add" } span { "Nova despesa fixa" } }
+            label { class: "inline-label", "Pagar com"
                 select { value: pay_method(), onchange: move |e| pay_method.set(e.value()),
                     for (k, l) in METHODS { option { value: k, "{l}" } }
                 }
             }
         }
         if let Some(x) = editing() {
-            form { class: "card form", onsubmit: save,
+            div { class: "modal-scrim", onclick: move |_| editing.set(None) }
+            form { class: "card form sheet", role: "dialog", aria_modal: "true", aria_label: "Despesa fixa", onsubmit: save,
+                h2 { if x.id.is_empty() { "Nova despesa fixa" } else { "Editar despesa fixa" } }
                 Field { label: "Título *", required: true, value: x.title.clone(), on_input: move |v| editing.write().as_mut().unwrap().title = v }
                 div { class: "row",
                     Money { label: "Valor", value: x.amount, on_input: move |v| editing.write().as_mut().unwrap().amount = v }
@@ -368,7 +372,10 @@ fn Fixed() -> Element {
                     if !x.id.is_empty() {
                         button { r#type: "button", class: "link", onclick: move |_| {
                             let id = x.id.clone();
-                            async move { if delete_fixed(id).await.is_ok() { editing.set(None); list.restart(); } }
+                            confirm.delete("Excluir despesa fixa?", "Essa ação não pode ser desfeita.", move || {
+                                let id = id.clone();
+                                spawn(async move { if delete_fixed(id).await.is_ok() { editing.set(None); list.restart(); } });
+                            });
                         }, "Excluir" }
                     }
                 }
@@ -382,16 +389,27 @@ fn Fixed() -> Element {
                 let due: Vec<&FixedExpense> = items.iter().filter(|x| x.applies(&month)).collect();
                 let open: f64 = due.iter().filter(|x| !x.paid(&month)).map(|x| x.amount).sum();
                 rsx! {
-                    p { class: "muted", "Em aberto este mês: {brl(open)}" }
-                    ul { class: "tx-list",
-                        for x in due {
-                            li { key: "{x.id}",
-                                button { class: "link plain-left", onclick: { let x = x.clone(); move |_| editing.set(Some(x.clone())) },
-                                    "Dia {x.due_day.unwrap_or(1)} · {x.title}" }
-                                span { "{brl(x.amount)}" }
-                                button { class: if x.paid(&month) { "chip active" } else { "chip" },
-                                    onclick: { let id = x.id.clone(); let m = month.clone(); move |_| toggle((id.clone(), m.clone())) },
-                                    if x.paid(&month) { "Pago ✓" } else { "Pagar" } }
+                    p { class: "muted small list-count", "Em aberto este mês: " strong { "{brl(open)}" } }
+                    if due.is_empty() {
+                        div { class: "empty-state card",
+                            span { class: "icon", aria_hidden: "true", "event" }
+                            h3 { "Nenhuma despesa fixa" }
+                            p { "Cadastre aluguel, internet e outras contas do mês para não esquecer de pagar." }
+                        }
+                    } else {
+                        div { class: "card flush",
+                            for x in due {
+                                div { key: "{x.id}", class: "todo-row",
+                                    span { class: "day-badge", "{x.due_day.unwrap_or(1)}" }
+                                    button { class: "todo-text plain-left", onclick: { let x = x.clone(); move |_| editing.set(Some(x.clone())) },
+                                        p { "{x.title}" }
+                                        small { class: "muted", "Vence dia {x.due_day.unwrap_or(1)}" if let Some(c) = x.category.as_ref().filter(|c| !c.is_empty()) { " · {c}" } }
+                                    }
+                                    strong { class: "todo-cost", "{brl(x.amount)}" }
+                                    button { class: if x.paid(&month) { "chip active" } else { "chip" },
+                                        onclick: { let id = x.id.clone(); let m = month.clone(); move |_| toggle((id.clone(), m.clone())) },
+                                        if x.paid(&month) { "Pago ✓" } else { "Pagar" } }
+                                }
                             }
                         }
                     }
@@ -408,19 +426,31 @@ fn History() -> Element {
         match &*list.read() {
             None => rsx! { crate::ui::Loading {} },
             Some(Err(err)) => rsx! { p { class: "error", "{err}" } },
-            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "muted", "Nenhum caixa fechado ainda." } },
+            Some(Ok(items)) if items.is_empty() => rsx! {
+                div { class: "empty-state card",
+                    span { class: "icon", aria_hidden: "true", "history" }
+                    h3 { "Nenhum caixa fechado ainda" }
+                    p { "Cada fechamento de caixa aparece aqui, com o que era esperado e o que foi contado." }
+                }
+            },
             Some(Ok(items)) => rsx! {
-                ul { class: "os-list",
+                div { class: "card flush",
                     for c in items.iter() {
-                        li { key: "{c.id}", class: "card",
-                            div { class: "os-head",
-                                strong { "{date_br(&c.date)}" }
-                                span { class: if c.diff_total.unwrap_or(0.0).abs() >= 0.01 { "badge warn" } else { "badge" },
-                                    "Diferença {brl(c.diff_total.unwrap_or(0.0))}" }
+                        {
+                            let diff = c.diff_total.unwrap_or(0.0);
+                            rsx! {
+                                div { key: "{c.id}", class: "hist-row",
+                                    div { class: "hist-date",
+                                        strong { "{date_br(&c.date)}" }
+                                        if let Some(o) = c.closing_observation.as_ref().filter(|o| !o.trim().is_empty()) { small { class: "muted clamp1", "{o}" } }
+                                    }
+                                    div { small { class: "muted", "Abertura" } span { "{brl(c.initial_amount.unwrap_or(0.0))}" } }
+                                    div { small { class: "muted", "Esperado" } span { "{c.expected_cash.map(brl).unwrap_or_else(|| \"—\".into())}" } }
+                                    div { small { class: "muted", "Contado" } span { "{brl(c.final_amount.unwrap_or(0.0))}" } }
+                                    div { small { class: "muted", "Diferença" }
+                                        strong { class: if diff.abs() < 0.01 { "" } else if diff > 0.0 { "ok-text" } else { "err-text" }, "{brl(diff)}" } }
+                                }
                             }
-                            p { "Abertura {brl(c.initial_amount.unwrap_or(0.0))} · Dinheiro contado {brl(c.final_amount.unwrap_or(0.0))}" }
-                            if let Some(e) = c.expected_cash { p { class: "muted", "Dinheiro esperado {brl(e)}" } }
-                            if let Some(o) = &c.closing_observation { p { class: "muted", "{o}" } }
                         }
                     }
                 }
