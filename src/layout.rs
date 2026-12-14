@@ -171,6 +171,7 @@ var src=n.querySelectorAll('input,textarea,select'),dst=g.querySelectorAll('inpu
 g.querySelectorAll('[id]').forEach(function(x){x.removeAttribute('id')});
 document.body.appendChild(g);var done=function(){g.remove()};g.addEventListener('animationend',done);setTimeout(done,400)})})
 }).observe(document.body,{childList:true,subtree:true});
+addEventListener('beforeunload',function(e){if(window.__fxDirty){e.preventDefault();e.returnValue=''}});
 // Esc fecha a janela de cima (igual clicar fora); a Pesquisa e as fotos tratam o próprio Esc
 document.addEventListener('keydown',function(e){if(e.key!=='Escape'||e.defaultPrevented)return;
 var s=[].slice.call(document.querySelectorAll('.modal-scrim:not(.leaving)'));var top=s[s.length-1];if(!top||document.querySelector('.search-modal:not(.leaving),.viewer'))return;

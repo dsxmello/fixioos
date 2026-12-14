@@ -610,6 +610,9 @@ fn EditForm(os: crate::models::OsDetail, on_saved: EventHandler<()>) -> Element 
     // Fotos atuais (podem ter chegado por upload depois que o formulário abriu), menos as removidas aqui.
     let photos: Vec<String> = os.fields.photos.clone().unwrap_or_default().into_iter().filter(|u| !removed.read().contains(u)).collect();
     let dirty = { let mut a = f(); a.photos = None; let mut b = original.clone(); b.photos = None; a != b } || !removed.read().is_empty();
+    // Fechar ou recarregar a aba com alterações não salvas: o navegador pergunta antes
+    use_effect(use_reactive!(|dirty| { let _ = document::eval(&format!("window.__fxDirty={dirty}")); }));
+    use_drop(|| { let _ = document::eval("window.__fxDirty=false"); });
 
     let keep = photos.clone();
     let submit = move |e: FormEvent| {
